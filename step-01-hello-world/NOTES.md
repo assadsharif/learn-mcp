@@ -53,11 +53,64 @@ Or run `npx @modelcontextprotocol/inspector` for the web UI: transport Streamabl
 
 ## Practice questions
 
-Practice: (I write all ten answers myself, without AI, before opening the answers. Question 1 came up while building with Claude, so I note that.)
+### Practice — Step 01
+
+Practice: I opened the answers before answering, so no score this time. I will complete this exercise properly from Step 02.
+
+### My concept notes
+
+**1. Where is the Worker name configured?**
+
+In `wrangler.jsonc`, under the `name` property.
+
+**2. Why should every bootcamp step have a unique Worker name?**
+
+To prevent deploying a new step over an existing Worker.
+
+**3. Which method registers an MCP tool?**
+
+`server.registerTool()`.
+
+**4. Why does a tool need a description?**
+
+It helps the AI model understand what the tool does and when to use it.
+
+**5. What happens if the `greet` tool receives no required `name`?**
+
+Zod input validation rejects the invalid input before the handler executes.
+
+**6. What is `inputSchema` used for?**
+
+It defines and validates the expected tool input.
+
+**7. What is MCP Inspector used for?**
+
+To independently inspect and test an MCP server, its tools and protocol communication.
+
+**8. Why create a new `McpServer` for each request?**
+
+To keep request-specific state isolated and avoid sharing mutable server state across requests.
+
+**9. What is the risk of keeping request-specific data at module scope?**
+
+Concurrent requests may access shared data and interfere with one another.
+
+**10. Why will Step 04 need authentication and authorization?**
+
+Because private notes must only be accessible to authorized users.
 
 ## Reflection
 
-<!-- Write these three lines yourself, in your own words. -->
-- What I learned:
-- What was hard and how I got past it:
-- What I will learn next on my own:
+- **What I learned**
+  - I learned how to build, test and deploy a remote MCP server using Cloudflare Workers.
+  - I understood why creating a fresh `McpServer` per request helps isolate concurrent requests.
+  - I learned how to connect and test the server using Claude.
+
+- **What was hard and how I got past it**
+  - PowerShell did not support `&&` in my terminal, so I ran commands separately.
+  - Wrangler initially crashed because the Microsoft Visual C++ Redistributable was outdated. Installing it fixed the issue.
+  - I learned to use the `/mcp` endpoint instead of opening the root URL.
+
+- **What I will learn next on my own**
+  - I will learn more about MCP transports, tool schemas, authentication and authorization.
+  - I will practice testing concurrent requests and improving error handling.

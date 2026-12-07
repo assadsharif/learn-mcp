@@ -59,45 +59,7 @@ Practice: I opened the answers before answering, so no score this time. I will c
 
 ### My concept notes
 
-**1. Worker Name Configured?**
-
-In wrangler.jsonc, under the name property.
-
-**2. Every BootCamp have own Unique Worker Name?**
-
-To prevent deploying a new step over an existing Worker.
-
-**3. Which method register as an MCP tool?**
-
-server.registerTool().
-
-**4. Why does a tool need a description?**
-
-It helps the AI model understand what the tool does and when to use it.
-
-**5. What happens if the 'greet' tool receives no required a 'name'?**
-
-Zod input validation rejects the invalid input before the handler executes.
-
-**6. What is an inputSchema used for?**
-
-It defines and validates the expected tool input.
-
-**7. What is MCP Inspector used for?**
-
-To independently inspect and test an MCP server, its tools and protocol communication.
-
-**8. Why create a new Mcp-Server for each request?**
-
-To keep request-specific state isolated and avoid sharing mutable server state across requests.
-
-**9. What is the risk of keeping request-specific data at module scope?**
-
-Concurrent requests may access shared data and interfere with one another.
-
-**10. Why will Step 04 need authentication and authorization?**
-
-Because private notes must only be accessible to authorized users.
+Practice: 1 B, 2 D, 3 A, 4 C, 5 A, 6 C, 7 B, 8 D, 9 B, 10 C (score: 10/10)
 
 ## Reflection
 

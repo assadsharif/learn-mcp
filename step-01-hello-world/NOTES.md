@@ -59,27 +59,27 @@ Practice: I opened the answers before answering, so no score this time. I will c
 
 ### My concept notes
 
-**1. Where is the Worker name configured?**
+**1. Worker Name Configured?**
 
-In `wrangler.jsonc`, under the `name` property.
+In wrangler.jsonc, under the name property.
 
-**2. Why should every bootcamp step have a unique Worker name?**
+**2. Every BootCamp have own Unique Worker Name?**
 
 To prevent deploying a new step over an existing Worker.
 
-**3. Which method registers an MCP tool?**
+**3. Which method register as an MCP tool?**
 
-`server.registerTool()`.
+server.registerTool().
 
 **4. Why does a tool need a description?**
 
 It helps the AI model understand what the tool does and when to use it.
 
-**5. What happens if the `greet` tool receives no required `name`?**
+**5. What happens if the 'greet' tool receives no required a 'name'?**
 
 Zod input validation rejects the invalid input before the handler executes.
 
-**6. What is `inputSchema` used for?**
+**6. What is an inputSchema used for?**
 
 It defines and validates the expected tool input.
 
@@ -87,7 +87,7 @@ It defines and validates the expected tool input.
 
 To independently inspect and test an MCP server, its tools and protocol communication.
 
-**8. Why create a new `McpServer` for each request?**
+**8. Why create a new Mcp-Server for each request?**
 
 To keep request-specific state isolated and avoid sharing mutable server state across requests.
 
@@ -103,13 +103,13 @@ Because private notes must only be accessible to authorized users.
 
 - **What I learned**
   - I learned how to build, test and deploy a remote MCP server using Cloudflare Workers.
-  - I understood why creating a fresh `McpServer` per request helps isolate concurrent requests.
+  - I understood why creating a fresh Mcp-Server per request helps isolate concurrent requests.
   - I learned how to connect and test the server using Claude.
 
 - **What was hard and how I got past it**
-  - PowerShell did not support `&&` in my terminal, so I ran commands separately.
+  - PowerShell did not support && in my terminal, so I ran commands separately.
   - Wrangler initially crashed because the Microsoft Visual C++ Redistributable was outdated. Installing it fixed the issue.
-  - I learned to use the `/mcp` endpoint instead of opening the root URL.
+  - I learned to use the /mcp endpoint instead of opening the root URL.
 
 - **What I will learn next on my own**
   - I will learn more about MCP transports, tool schemas, authentication and authorization.

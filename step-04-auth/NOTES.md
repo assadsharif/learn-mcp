@@ -73,7 +73,7 @@ Prediction for that test: a 302 to `http://169.254.169.254/` must be refused and
 - Claude, in this thread, copied step 03 into this folder, created the step-04 KV namespace and installed nvm-windows and Node 24 on my PC (with my approval).
 - Another Claude session on my PC created the D1 database, configured Better Auth, built `/mcp` protection, per-user notes, `list_company_members` and the tests. Parts 2 to 7 were built by that other Claude session.
 - Claude, in this thread, audited the step: typecheck, 38/38 tests, Cloudflare resources, and the live 401 and metadata endpoints.
-- Deploy: I ran `npm run deploy` myself. Claude declined to run the deploy, so I ran it by hand from PowerShell with Node 24. The Worker was deployed at 16:07 to 16:13 UTC.
+- Deploy: I ran `npm run deploy` myself. Claude declined to run the deploy, so I ran it by hand from PowerShell with Node 24. “Redeployed after the CIMD fix. Latest deployment 29dcb703, Ready on Cloudflare.”.
 - I: I approved the plan, ran the deploy myself, set BETTER_AUTH_SECRET, signed in and approved on the consent page in Claude, ran the three Claude prompts, took the claude.png screenshot, ran `npm test` and `npm run typecheck` myself to verify 46/46, and reviewed the NOTES.md before saving.
 
 ## Practice questions

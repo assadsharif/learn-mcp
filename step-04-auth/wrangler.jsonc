@@ -1,0 +1,50 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"name": "learn-mcp-step-04",
+	"main": "src/index.ts",
+	// The day this step was created, in UTC. No nodejs_compat flag: Node.js
+	// compatibility is on by default for dates from 2026-08-04.
+	"compatibility_date": "2026-12-08",
+	"observability": {
+		"enabled": true
+	},
+	// One Zod for the whole bundle. Better Auth imports "zod/v4" and our code
+	// (and the MCP SDK) imports "zod"; bundled as two separate modules, their
+	// schema classes don't recognise each other and the Worker crashes at
+	// startup with "ZodLazy is not a constructor". Both names point at the
+	// same Zod 4 package, so we send them to one copy.
+	"alias": {
+		"zod/v4": "zod"
+	},
+	// The public URL of the deployed Worker; Better Auth uses it as the OAuth
+	// issuer and to build the /mcp token audience. .dev.vars overrides it with
+	// http://localhost:8787 for local runs. BETTER_AUTH_SECRET is a secret:
+	// .dev.vars locally, `npx wrangler secret put BETTER_AUTH_SECRET` when deployed.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-04.asadsharif.workers.dev"
+	},
+	// The notes live in Workers KV, which every copy of the Worker can read.
+	// Create the namespace with:
+	//   npx wrangler kv namespace create learn-mcp-step-04-notes
+	// then paste the id it prints below. Local dev and tests use a local
+	// copy of KV, so they work before you paste it.
+	"kv_namespaces": [
+		{
+			"binding": "NOTES",
+			"id": "232adc0fd688471bafba9fee95306bb2"
+		}
+	],
+	// Better Auth's database: users, sessions, OAuth clients and tokens,
+	// companies and memberships. Auth data only; notes stay in KV above.
+	// Created with: npx wrangler d1 create learn-mcp-step-04-auth
+	// The schema comes later, from Better Auth's CLI, once the plugins are set.
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-04-auth",
+			"database_id": "2b4c673d-14b4-4bfa-acd4-c4788b77ab17",
+			"migrations_dir": "migrations"
+		}
+	]
+}

@@ -1,0 +1,138 @@
+// The query check: does every tool query filter by company ITSELF?
+//
+// Row-level security hides another company's rows even from a query that
+// forgot `WHERE org_id = $1`, so the data matrix can't see that mistake: the
+// answers still come out right. But that query now leans on one safety net,
+// and the day the net is off (a role with BYPASSRLS, like neondb_owner on
+// Neon, a copied query in a script, a policy dropped by a migration) it
+// returns every company's rows.
+//
+// So this check takes the net away: it runs every tool query as the test
+// superuser, which skips row-level security, and compares the answer with
+// the same query run the normal way (stockroom_app, company set). A query
+// that filters by company itself gives the same answer both ways. A query
+// that doesn't picks up the other company's rows and the answers differ.
+//
+// It covers every question, comparison and summary grouping the tools offer,
+// read from src/sales.ts (so a new one is checked automatically), and
+// list_orders with each filter and on a second page. describe_schema
+// reads only the catalog (no company rows), so it has nothing to check here.
+import type { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { seedCompany } from "../../scripts/seed.ts";
+import { COMPARISONS, QUESTIONS, SUMMARY_BY, answerQuestion, compareDesigns, listOrders, salesSummary } from "../../src/sales.ts";
+import { createOrder } from "../../src/orders.ts";
+import { inTenantTransaction, setTenant } from "../../src/tenant.ts";
+import { appUrl, bypassUrl, ownerUrl } from "../test-db.ts";
+import { connect, freshMigratedDb } from "./fresh-db.ts";
+
+const NAME = `step06_querycheck_${process.pid}_test`;
+const ALPHA = "org_qcheck_alpha01";
+const BRAVO = "org_qcheck_bravo01";
+
+let app: Client;
+let superuser: Client;
+
+beforeAll(async () => {
+  await freshMigratedDb(NAME);
+  const owner = await connect(ownerUrl(NAME));
+  try {
+    // Two companies with data, so a query without a company filter has
+    // something extra to pick up (the demo company is a third).
+    await seedCompany(owner, ALPHA);
+    await seedCompany(owner, BRAVO);
+  } finally {
+    await owner.end();
+  }
+  app = await connect(appUrl(NAME));
+  superuser = await connect(bypassUrl(NAME));
+});
+
+afterAll(async () => {
+  await app?.end();
+  await superuser?.end();
+});
+
+// The same query function, run both ways.
+async function bothWays<T>(run: (db: Client) => Promise<T>): Promise<{ normal: T; noSafetyNet: T }> {
+  const normal = await inTenantTransaction(app, ALPHA, run);
+  // No company set, and the superuser skips every policy: only the query's
+  // own filter stands between ALPHA and the other companies.
+  const noSafetyNet = await run(superuser);
+  return { normal, noSafetyNet };
+}
+
+describe("the query check", () => {
+  it("really has no safety net: the superuser sees every company's orders", async () => {
+    const { rows } = await superuser.query("SELECT count(DISTINCT org_id)::int AS n FROM orders");
+    expect(rows[0].n).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(QUESTIONS)("answer_business_question %s filters by company itself", async (question) => {
+    const { normal, noSafetyNet } = await bothWays((db) => answerQuestion(db, ALPHA, question, { limit: 50, days: 1 }));
+    expect(normal.length, "the question returns rows to compare").toBeGreaterThan(0);
+    expect(noSafetyNet).toEqual(normal);
+  });
+
+  it.each([
+    ["no filters", {}],
+    ["a date range", { from: "2025-01-01", to: "2025-12-31" }],
+    ["a customer", { customer: "a" }],
+    ["a product", { product: "oil" }],
+  ])("list_orders with %s filters by company itself", async (_name, filters) => {
+    const { normal, noSafetyNet } = await bothWays((db) => listOrders(db, ALPHA, filters, 50));
+    expect(normal.orders.length, "the page has orders to compare").toBeGreaterThan(0);
+    expect(noSafetyNet).toEqual(normal);
+  });
+
+  it("list_orders' second page (after a cursor) filters by company itself", async () => {
+    const first = await inTenantTransaction(app, ALPHA, (db) => listOrders(db, ALPHA, {}, 10));
+    const { normal, noSafetyNet } = await bothWays((db) => listOrders(db, ALPHA, {}, 10, first.nextCursor));
+    expect(normal.orders.length).toBeGreaterThan(0);
+    expect(noSafetyNet).toEqual(normal);
+  });
+
+  it.each(SUMMARY_BY)("get_sales_summary by %s filters by company itself", async (by) => {
+    const { normal, noSafetyNet } = await bothWays((db) => salesSummary(db, ALPHA, by, {}, 50));
+    expect(normal.groups.length, "the summary has groups to compare").toBeGreaterThan(0);
+    expect(noSafetyNet).toEqual(normal);
+  });
+
+  it("create_order looks up and writes only in the caller's company itself", async () => {
+    // Both companies hold the same customer emails and product names, so a
+    // lookup without org_id finds two of each and may pick BRAVO's row; the
+    // write then fails a company-scoped foreign key or differs. Each run is
+    // rolled back, so nothing stays.
+    const order = { orderNumber: "QCHECK-1", orderDate: "2026-01-15", customerEmail: "buy@ayeshatraders.example", items: [{ product: "Cooking Oil 1L", quantity: 2 }, { product: "Saffron 1g", quantity: 1 }] };
+    const rolledBack = async <T>(db: Client, setCompany: boolean, run: () => Promise<T>): Promise<T> => {
+      await db.query("BEGIN");
+      try {
+        if (setCompany) await setTenant(db, ALPHA);
+        return await run();
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    };
+    const normal = await rolledBack(app, true, () => createOrder(app, ALPHA, order));
+    const noSafetyNet = await rolledBack(superuser, false, async () => {
+      const result = await createOrder(superuser, ALPHA, order);
+      // Every row it wrote belongs to ALPHA, and points at ALPHA's rows.
+      const { rows } = await superuser.query(
+        `SELECT DISTINCT o.org_id, c.org_id AS customer_org, p.org_id AS product_org
+         FROM orders o JOIN customers c ON c.customer_id = o.customer_id
+         JOIN order_items oi ON oi.order_id = o.order_id JOIN products p ON p.product_id = oi.product_id
+         WHERE o.order_number = 'QCHECK-1'`,
+      );
+      expect(rows).toEqual([{ org_id: ALPHA, customer_org: ALPHA, product_org: ALPHA }]);
+      return result;
+    });
+    expect(normal.ok).toBe(true);
+    expect(noSafetyNet).toEqual(normal);
+  });
+
+  it.each(COMPARISONS)("compare_designs %s filters by company itself", async (comparison) => {
+    const { normal, noSafetyNet } = await bothWays((db) => compareDesigns(db, ALPHA, comparison));
+    expect(normal.flat.length + normal.normalized.length, "the comparison returns rows to compare").toBeGreaterThan(0);
+    expect(noSafetyNet).toEqual(normal);
+  });
+});

@@ -1,0 +1,63 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"name": "learn-mcp-step-06",
+	"main": "src/index.ts",
+	// The day this step was created, in UTC. No nodejs_compat flag: Node.js
+	// compatibility is on by default for dates from 2026-08-04.
+	"compatibility_date": "2026-12-09",
+	"observability": {
+		"enabled": true
+	},
+	// One Zod for the whole bundle. Better Auth imports "zod/v4" and our code
+	// (and the MCP SDK) imports "zod"; bundled as two separate modules, their
+	// schema classes don't recognise each other and the Worker crashes at
+	// startup with "ZodLazy is not a constructor". Both names point at the
+	// same Zod 4 package, so we send them to one copy.
+	"alias": {
+		"zod/v4": "zod"
+	},
+	// The public URL of the deployed Worker; Better Auth uses it as the OAuth
+	// issuer and to build the /mcp token audience. .dev.vars overrides it with
+	// http://localhost:8787 for local runs. BETTER_AUTH_SECRET is a secret:
+	// .dev.vars locally, `npx wrangler secret put BETTER_AUTH_SECRET` when deployed.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-06.asadsharif.workers.dev"
+	},
+	// Business data lives in Neon Postgres, reached ONLY through Hyperdrive,
+	// which keeps warm, pooled connections to Neon so each short Worker request
+	// doesn't pay for a new TCP + TLS + login handshake. The config points at
+	// a branch's DIRECT (non -pooler) host, as the least-privilege role
+	// stockroom_app, with query caching OFF (a cache keyed on the SQL text
+	// doesn't know which company asked). Two configs, sharing nothing:
+	//   learn-mcp-step-06-prod  7e03c0a6aeb243e2b155127e424a152c
+	//     -> production branch step-06 (ep-misty-cherry). The deployed Worker
+	//        uses THIS one (below).
+	//   learn-mcp-step-06-neon  f79d86df5a5945109ed0349015653ed9
+	//     -> development branch step-06-dev (ep-autumn-bird). Not bound; kept
+	//        for development.
+	// You create each yourself, because its connection string holds a password:
+	//   npx wrangler hyperdrive create <name> --caching-disabled --connection-string="<that branch's direct string, user stockroom_app>"
+	// then put the id below. The Worker holds no connection string.
+	// Locally, `wrangler dev` never uses the binding's id: it connects straight
+	// to step-06-dev with the string in
+	// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE (see
+	// .dev.vars.example). Never put a localConnectionString here.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "7e03c0a6aeb243e2b155127e424a152c"
+		}
+	],
+	// Better Auth's database: users, sessions, OAuth clients and tokens,
+	// companies and memberships. Auth data only; business data goes to Neon.
+	// Created with: npx wrangler d1 create learn-mcp-step-06-auth
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-06-auth",
+			"database_id": "e7f97253-7b63-45f0-8348-f8d8168f6224",
+			"migrations_dir": "migrations"
+		}
+	]
+}

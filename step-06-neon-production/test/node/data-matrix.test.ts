@@ -1,0 +1,281 @@
+// The data matrix, tables half (book lesson 19.12): act as ONE company
+// against every company table, as BOTH roles that touch data, and prove
+// that company can reach its own rows and nothing of another company's.
+// (The tools half, test/data-matrix.test.ts, does the same through /mcp.)
+//
+//   roles:      stockroom_app (the Worker) and stockroom_owner (migrations
+//               and seeds; like neondb_owner minus BYPASSRLS)
+//   tables:     the eight company tables (TENANT_TABLES)
+//   companies:  ALPHA (the one we act as) and BRAVO (the other one), each a
+//               copy of the demo sales
+//
+// The cells, for each role and table:
+//   no company set           sees 0 rows
+//   as ALPHA, read           sees exactly ALPHA's rows, all of them
+//   as ALPHA, insert BRAVO's refused (by the policy, or the role has no
+//                            INSERT on that table at all)
+//   as ALPHA, insert ALPHA's allowed where the role may insert (so the
+//                            refusals above aren't "refuses everything")
+//   as ALPHA, update/delete  touch 0 of BRAVO's rows
+//   as ALPHA, move a row     setting org_id to BRAVO is refused
+// plus one shared connection switching between companies many times.
+//
+// Every cell runs in a transaction that is rolled back.
+import type { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { TENANT_TABLES } from "../../scripts/role-report.ts";
+import { seedCompany } from "../../scripts/seed.ts";
+import { inTenantTransaction, setTenant } from "../../src/tenant.ts";
+import { appUrl, bypassUrl, ownerUrl } from "../test-db.ts";
+import { connect, freshMigratedDb } from "./fresh-db.ts";
+
+const NAME = `step06_matrix_${process.pid}_test`;
+const ALPHA = "org_matrix_alpha01";
+const BRAVO = "org_matrix_bravo01";
+
+let owner: Client;
+let app: Client;
+let superuser: Client;
+
+// What stockroom_app was granted in migration 004. Everything else is
+// refused with "permission denied" before row-level security is even asked.
+const APP_CAN_READ = ["public.customers", "public.categories", "public.products", "public.orders", "public.order_items", "staging.flat_sales"];
+const APP_CAN_INSERT = ["public.orders", "public.order_items"];
+
+interface Ids {
+  customer: number;
+  category: number;
+  product: number;
+  freeOrder: number; // an order and a product with no line together yet,
+  freeProduct: number; // so a new order line doesn't hit the primary key
+  sheetRow: number;
+}
+const ids: Record<string, Ids> = {};
+const truth: Record<string, Record<string, number>> = {};
+
+beforeAll(async () => {
+  await freshMigratedDb(NAME);
+  owner = await connect(ownerUrl(NAME));
+  app = await connect(appUrl(NAME));
+  superuser = await connect(bypassUrl(NAME));
+  await seedCompany(owner, ALPHA);
+  await seedCompany(owner, BRAVO);
+  // The truth, read by the superuser, which skips the policies.
+  for (const org of [ALPHA, BRAVO]) {
+    const { rows } = await superuser.query(
+      `SELECT (SELECT min(customer_id) FROM customers WHERE org_id = $1) AS customer,
+              (SELECT min(category_id) FROM categories WHERE org_id = $1) AS category,
+              (SELECT min(product_id) FROM products WHERE org_id = $1) AS product,
+              (SELECT min(row_id) FROM staging.flat_sales WHERE org_id = $1) AS "sheetRow"`,
+      [org],
+    );
+    const free = await superuser.query(
+      `SELECT o.order_id, p.product_id FROM orders o JOIN products p ON p.org_id = o.org_id
+       WHERE o.org_id = $1 AND NOT EXISTS (SELECT 1 FROM order_items i
+         WHERE (i.org_id, i.order_id, i.product_id) = (o.org_id, o.order_id, p.product_id))
+       ORDER BY 1, 2 LIMIT 1`,
+      [org],
+    );
+    ids[org] = { ...rows[0], freeOrder: free.rows[0].order_id, freeProduct: free.rows[0].product_id };
+    // seedCompany copies the business tables and the flat sheet; give the
+    // other two staging tables one row per company as well, written AS that
+    // company (the owner is held by the policies too).
+    await inTenantTransaction(owner, org, async () => {
+      await owner.query(
+        `INSERT INTO staging.sales_lines_1nf (org_id, order_number, product_name, source_row_id, item_no, order_date,
+           customer_name, customer_email, customer_city, category, unit_price, quantity)
+         VALUES ($1, 'MATRIX-SEED-1', 'Seed', $2, 98, '2026-01-01', 'Seed', 'seed@matrix.test', 'Nowhere', 'Seed', 1, 1)`,
+        [org, ids[org]!.sheetRow],
+      );
+      await owner.query(
+        `INSERT INTO staging.cleanup_decisions (org_id, entity, entity_key, field, chosen_value, reason)
+         VALUES ($1, 'customer', 'seed@matrix.test', 'customer_city', 'Nowhere', 'matrix seed row')`,
+        [org],
+      );
+    });
+    truth[org] = {};
+    for (const table of TENANT_TABLES) {
+      truth[org]![table] = Number((await superuser.query(`SELECT count(*) AS n FROM ${table} WHERE org_id = $1`, [org])).rows[0].n);
+      expect(truth[org]![table], `${org} has rows in ${table}`).toBeGreaterThan(0);
+    }
+  }
+});
+
+afterAll(async () => {
+  await owner?.end();
+  await app?.end();
+  await superuser?.end();
+});
+
+// One new row of `org` for each table, with that company's own IDs for the
+// foreign keys. (Foreign keys are checked without row-level security, so
+// pointing at another company's IDs would succeed: that's why every key
+// includes org_id, from step 5.)
+function newRow(table: string, org: string): [string, unknown[]] {
+  const i = ids[org]!;
+  switch (table) {
+    case "public.customers":
+      return ["INSERT INTO customers (org_id, name, email, city) VALUES ($1, 'Matrix Probe', 'probe@matrix.test', 'Nowhere')", [org]];
+    case "public.categories":
+      return ["INSERT INTO categories (org_id, name) VALUES ($1, 'Matrix Probe Category')", [org]];
+    case "public.products":
+      return ["INSERT INTO products (org_id, category_id, name, list_price) VALUES ($1, $2, 'Matrix Probe Product', 1)", [org, i.category]];
+    case "public.orders":
+      return ["INSERT INTO orders (org_id, order_number, order_date, customer_id) VALUES ($1, 'MATRIX-PROBE-1', '2026-01-01', $2)", [org, i.customer]];
+    case "public.order_items":
+      return [
+        "INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price) VALUES ($1, $2, $3, 1, 1)",
+        [org, i.freeOrder, i.freeProduct],
+      ];
+    case "staging.flat_sales":
+      return [
+        `INSERT INTO staging.flat_sales (org_id, order_number, order_date, customer_name, customer_email, customer_city,
+           product_name, category, unit_price, quantity)
+         VALUES ($1, 'MATRIX-PROBE-1', '2026-01-01', 'Probe', 'probe@matrix.test', 'Nowhere', 'Probe', 'Probe', '1.00', '1')`,
+        [org],
+      ];
+    case "staging.sales_lines_1nf":
+      return [
+        `INSERT INTO staging.sales_lines_1nf (org_id, order_number, product_name, source_row_id, item_no, order_date,
+           customer_name, customer_email, customer_city, category, unit_price, quantity)
+         VALUES ($1, 'MATRIX-PROBE-1', 'Probe', $2, 99, '2026-01-01', 'Probe', 'probe@matrix.test', 'Nowhere', 'Probe', 1, 1)`,
+        [org, i.sheetRow],
+      ];
+    case "staging.cleanup_decisions":
+      return [
+        `INSERT INTO staging.cleanup_decisions (org_id, entity, entity_key, field, chosen_value, reason)
+         VALUES ($1, 'customer', 'probe@matrix.test', 'customer_city', 'Nowhere', 'matrix probe row')`,
+        [org],
+      ];
+    default:
+      throw new Error(`No probe row for ${table}: add one here.`);
+  }
+}
+
+// Run fn in a transaction as `company` (or none), always rolled back.
+async function as<T>(db: Client, company: string | null, fn: () => Promise<T>): Promise<T> {
+  await db.query("BEGIN");
+  try {
+    if (company) await setTenant(db, company);
+    return await fn();
+  } finally {
+    await db.query("ROLLBACK");
+  }
+}
+
+const ROLES = [
+  { role: "stockroom_app", db: () => app, canRead: (t: string) => APP_CAN_READ.includes(t), canInsert: (t: string) => APP_CAN_INSERT.includes(t), canChange: false },
+  { role: "stockroom_owner", db: () => owner, canRead: () => true, canInsert: () => true, canChange: true },
+];
+
+describe.each(ROLES)("as $role", ({ db, canRead, canInsert, canChange }) => {
+  describe.each(TENANT_TABLES)("%s", (table) => {
+    it("sees no rows with no company set", async () => {
+      const read = as(db(), null, async () => Number((await db().query(`SELECT count(*) AS n FROM ${table}`)).rows[0].n));
+      if (canRead(table)) expect(await read).toBe(0);
+      else await expect(read).rejects.toThrow(/permission denied/);
+    });
+
+    it("as ALPHA, sees exactly ALPHA's rows, all of them", async () => {
+      const read = as(db(), ALPHA, async () =>
+        (await db().query(`SELECT count(*)::int AS n, (count(*) FILTER (WHERE org_id <> $1))::int AS other FROM ${table}`, [ALPHA])).rows[0],
+      );
+      if (canRead(table)) expect(await read).toEqual({ n: truth[ALPHA]![table], other: 0 });
+      else await expect(read).rejects.toThrow(/permission denied/);
+    });
+
+    it("as ALPHA, can't insert a row for BRAVO", async () => {
+      const [sql, params] = newRow(table, BRAVO);
+      await expect(as(db(), ALPHA, () => db().query(sql, params))).rejects.toThrow(
+        canInsert(table) ? /new row violates row-level security policy/ : /permission denied/,
+      );
+    });
+
+    it("as ALPHA, can insert a row for ALPHA where the role may insert", async () => {
+      const [sql, params] = newRow(table, ALPHA);
+      const insert = as(db(), ALPHA, async () => (await db().query(sql, params)).rowCount);
+      if (canInsert(table)) expect(await insert).toBe(1);
+      else await expect(insert).rejects.toThrow(/permission denied/);
+    });
+
+    it("as ALPHA, updates and deletes none of BRAVO's rows", async () => {
+      // Functions, not promises: one connection runs one transaction at a time.
+      const update = () => as(db(), ALPHA, async () => (await db().query(`UPDATE ${table} SET org_id = org_id WHERE org_id = $1`, [BRAVO])).rowCount);
+      const remove = () => as(db(), ALPHA, async () => (await db().query(`DELETE FROM ${table} WHERE org_id = $1`, [BRAVO])).rowCount);
+      if (canChange) {
+        expect(await update()).toBe(0);
+        expect(await remove()).toBe(0);
+      } else {
+        await expect(update()).rejects.toThrow(/permission denied/);
+        await expect(remove()).rejects.toThrow(/permission denied/);
+      }
+    });
+
+    it("as ALPHA, can't move one of its rows to BRAVO", async () => {
+      const move = as(db(), ALPHA, () =>
+        db().query(`UPDATE ${table} SET org_id = $2 WHERE ctid = (SELECT ctid FROM ${table} WHERE org_id = $1 LIMIT 1)`, [ALPHA, BRAVO]),
+      );
+      await expect(move).rejects.toThrow(canChange ? /new row violates row-level security policy/ : /permission denied/);
+    });
+  });
+});
+
+describe("composite foreign keys: a row can't point at another company's row", () => {
+  // Foreign keys are checked WITHOUT row-level security, so the policy can't
+  // stop a link to another company's row: the keys must. Every key starts
+  // with org_id (step 5), so (ALPHA, BRAVO's customer ID) matches no
+  // customer at all. Each insert is a row FOR ALPHA, so the policy allows it.
+  const cases = [
+    {
+      name: "an ALPHA order referencing a BRAVO customer",
+      sql: "INSERT INTO orders (org_id, order_number, order_date, customer_id) VALUES ($1, 'MATRIX-FK-1', '2026-01-01', $2)",
+      params: () => [ALPHA, ids[BRAVO]!.customer],
+      constraint: "orders_org_id_customer_id_fkey",
+    },
+    {
+      name: "an ALPHA order line referencing a BRAVO product",
+      sql: "INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price) VALUES ($1, $2, $3, 1, 1)",
+      params: () => [ALPHA, ids[ALPHA]!.freeOrder, ids[BRAVO]!.product],
+      constraint: "order_items_org_id_product_id_fkey",
+    },
+    {
+      name: "an ALPHA product in a BRAVO category",
+      sql: "INSERT INTO products (org_id, category_id, name, list_price) VALUES ($1, $2, 'Matrix FK Product', 1)",
+      params: () => [ALPHA, ids[BRAVO]!.category],
+      constraint: "products_org_id_category_id_fkey",
+    },
+  ];
+
+  it.each(cases)("refuses $name", async ({ sql, params, constraint }) => {
+    // BRAVO's IDs really exist (identity values are unique across companies),
+    // so only the company in the key stops the link.
+    expect(ids[BRAVO]!.customer).not.toBe(ids[ALPHA]!.customer);
+    await expect(as(owner, ALPHA, () => owner.query(sql, params()))).rejects.toThrow(
+      new RegExp(`violates foreign key constraint "${constraint}"`),
+    );
+  });
+
+  it("refuses it for stockroom_app too (the Worker's role)", async () => {
+    const [first] = cases;
+    await expect(as(app, ALPHA, () => app.query(first!.sql, first!.params()))).rejects.toThrow(/violates foreign key constraint/);
+  });
+});
+
+describe("one shared connection, two companies taking turns", () => {
+  it("each transaction sees only its own company, and nothing is left between them", async () => {
+    // Like Hyperdrive handing the same Neon connection to request after request.
+    const count = async () => Number((await app.query("SELECT count(*) AS n FROM orders")).rows[0].n);
+    for (let i = 0; i < 100; i++) {
+      const org = i % 2 === 0 ? ALPHA : BRAVO;
+      await app.query("BEGIN");
+      await setTenant(app, org);
+      const { rows } = await app.query<{ n: number; other: number }>(
+        "SELECT count(*)::int AS n, (count(*) FILTER (WHERE org_id <> $1))::int AS other FROM orders",
+        [org],
+      );
+      expect(rows[0]).toEqual({ n: truth[org]!["public.orders"], other: 0 });
+      await app.query("COMMIT");
+      expect(await count()).toBe(0);
+    }
+  });
+});

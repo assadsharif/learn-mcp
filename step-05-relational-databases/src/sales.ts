@@ -1,0 +1,319 @@
+// The sales questions the tools can answer. Every query here is FIXED SQL,
+// written and reviewed by us, with the company passed as parameter $1. The
+// model only ever picks a question by name: it never writes or changes SQL,
+// so it can't read another company's rows or run something expensive.
+//
+// Number and date formats are chosen in SQL so the results are plain JSON:
+//   money -> float8 (rupees, two decimals), counts -> int, dates -> 'YYYY-MM-DD'
+// (the pg driver would otherwise turn numeric into strings and dates into
+// JavaScript Dates shifted by the server's time zone).
+import type { Client } from "pg";
+
+export type Row = Record<string, string | number | null>;
+
+// ---------------------------------------------------------------------------
+// answer_business_question
+// ---------------------------------------------------------------------------
+
+export const QUESTIONS = [
+  "monthly_revenue",
+  "top_products",
+  "best_customers",
+  "revenue_by_category",
+  "revenue_by_city",
+  "average_order_value",
+  "orders_per_month",
+  "price_changes",
+  "customers_without_recent_orders",
+  "product_sales_count",
+] as const;
+export type Question = (typeof QUESTIONS)[number];
+
+interface QuestionDef {
+  // One line for the model: what the question answers.
+  about: string;
+  // $1 is always the company. $2 is `limit` where `usesLimit`, and `days`
+  // where `usesDays`. Nothing else ever reaches the SQL.
+  sql: string;
+  usesLimit?: boolean;
+  usesDays?: boolean;
+}
+
+const LINE_TOTAL = "oi.quantity * oi.unit_price";
+
+export const QUESTION_DEFS: Record<Question, QuestionDef> = {
+  monthly_revenue: {
+    about: "Revenue and number of orders for each month, oldest first.",
+    sql: `SELECT to_char(date_trunc('month', o.order_date), 'YYYY-MM') AS month,
+                 count(DISTINCT o.order_id)::int AS orders,
+                 sum(${LINE_TOTAL})::float8 AS revenue
+          FROM orders o JOIN order_items oi ON (oi.org_id, oi.order_id) = (o.org_id, o.order_id)
+          WHERE o.org_id = $1
+          GROUP BY 1 ORDER BY 1`,
+  },
+  top_products: {
+    about: "Products ranked by revenue, with units sold.",
+    usesLimit: true,
+    sql: `SELECT p.name AS product, c.name AS category,
+                 sum(oi.quantity)::int AS units, sum(${LINE_TOTAL})::float8 AS revenue
+          FROM order_items oi
+          JOIN products p ON (p.org_id, p.product_id) = (oi.org_id, oi.product_id)
+          JOIN categories c ON (c.org_id, c.category_id) = (p.org_id, p.category_id)
+          WHERE oi.org_id = $1
+          GROUP BY p.name, c.name ORDER BY revenue DESC, product LIMIT $2`,
+  },
+  best_customers: {
+    about: "Customers ranked by how much they spent, with their order count and city.",
+    usesLimit: true,
+    sql: `SELECT cu.name AS customer, cu.city,
+                 count(DISTINCT o.order_id)::int AS orders, sum(${LINE_TOTAL})::float8 AS revenue
+          FROM customers cu
+          JOIN orders o ON (o.org_id, o.customer_id) = (cu.org_id, cu.customer_id)
+          JOIN order_items oi ON (oi.org_id, oi.order_id) = (o.org_id, o.order_id)
+          WHERE cu.org_id = $1
+          GROUP BY cu.customer_id, cu.name, cu.city ORDER BY revenue DESC, customer LIMIT $2`,
+  },
+  revenue_by_category: {
+    about: "Revenue and units for each product category.",
+    sql: `SELECT c.name AS category, sum(oi.quantity)::int AS units, sum(${LINE_TOTAL})::float8 AS revenue
+          FROM order_items oi
+          JOIN products p ON (p.org_id, p.product_id) = (oi.org_id, oi.product_id)
+          JOIN categories c ON (c.org_id, c.category_id) = (p.org_id, p.category_id)
+          WHERE oi.org_id = $1
+          GROUP BY c.name ORDER BY revenue DESC, category`,
+  },
+  revenue_by_city: {
+    about: "Revenue by the city each customer is in now (one city per customer).",
+    sql: `SELECT cu.city, count(DISTINCT cu.customer_id)::int AS customers, sum(${LINE_TOTAL})::float8 AS revenue
+          FROM customers cu
+          JOIN orders o ON (o.org_id, o.customer_id) = (cu.org_id, cu.customer_id)
+          JOIN order_items oi ON (oi.org_id, oi.order_id) = (o.org_id, o.order_id)
+          WHERE cu.org_id = $1
+          GROUP BY cu.city ORDER BY revenue DESC, cu.city`,
+  },
+  average_order_value: {
+    about: "Total orders, total revenue and the average value of one order.",
+    sql: `SELECT count(*)::int AS orders,
+                 coalesce(sum(t.total), 0)::float8 AS revenue,
+                 coalesce(round(avg(t.total), 2), 0)::float8 AS average_order_value
+          FROM (SELECT o.order_id, sum(${LINE_TOTAL}) AS total
+                FROM orders o JOIN order_items oi ON (oi.org_id, oi.order_id) = (o.org_id, o.order_id)
+                WHERE o.org_id = $1 GROUP BY o.order_id) AS t`,
+  },
+  orders_per_month: {
+    about: "How many orders and distinct customers each month, oldest first.",
+    sql: `SELECT to_char(date_trunc('month', o.order_date), 'YYYY-MM') AS month,
+                 count(*)::int AS orders, count(DISTINCT o.customer_id)::int AS customers
+          FROM orders o WHERE o.org_id = $1
+          GROUP BY 1 ORDER BY 1`,
+  },
+  price_changes: {
+    about: "Products sold at more than one price, with the lowest and highest price paid and today's list price.",
+    sql: `SELECT p.name AS product, p.list_price::float8 AS list_price,
+                 min(oi.unit_price)::float8 AS lowest_paid, max(oi.unit_price)::float8 AS highest_paid,
+                 count(DISTINCT oi.unit_price)::int AS prices
+          FROM products p JOIN order_items oi ON (oi.org_id, oi.product_id) = (p.org_id, p.product_id)
+          WHERE p.org_id = $1
+          GROUP BY p.product_id, p.name, p.list_price
+          HAVING count(DISTINCT oi.unit_price) > 1 ORDER BY product`,
+  },
+  customers_without_recent_orders: {
+    about: "Customers whose last order is older than `days` days (default 90), with the date of that last order.",
+    usesDays: true,
+    sql: `SELECT cu.name AS customer, cu.city, to_char(max(o.order_date), 'YYYY-MM-DD') AS last_order,
+                 (current_date - max(o.order_date))::int AS days_ago
+          FROM customers cu
+          JOIN orders o ON (o.org_id, o.customer_id) = (cu.org_id, cu.customer_id)
+          WHERE cu.org_id = $1
+          GROUP BY cu.customer_id, cu.name, cu.city
+          HAVING max(o.order_date) < current_date - $2::int
+          ORDER BY last_order, customer`,
+  },
+  product_sales_count: {
+    about: "Every product in the catalog with how many order lines and units it has sold, including products never sold.",
+    sql: `SELECT p.name AS product, c.name AS category,
+                 count(oi.order_id)::int AS order_lines, coalesce(sum(oi.quantity), 0)::int AS units
+          FROM products p
+          JOIN categories c ON (c.org_id, c.category_id) = (p.org_id, p.category_id)
+          LEFT JOIN order_items oi ON (oi.org_id, oi.product_id) = (p.org_id, p.product_id)
+          WHERE p.org_id = $1
+          GROUP BY p.product_id, p.name, c.name ORDER BY order_lines DESC, product`,
+  },
+};
+
+export async function answerQuestion(
+  db: Client,
+  orgId: string,
+  question: Question,
+  options: { limit: number; days: number },
+): Promise<Row[]> {
+  const def = QUESTION_DEFS[question];
+  const params: (string | number)[] = [orgId];
+  if (def.usesLimit) params.push(options.limit);
+  if (def.usesDays) params.push(options.days);
+  const { rows } = await db.query<Row>(def.sql, params);
+  return rows;
+}
+
+// ---------------------------------------------------------------------------
+// compare_designs: the same question asked of the flat sheet and the
+// normalized tables, so the model can show what normalization fixed.
+// ---------------------------------------------------------------------------
+
+export const COMPARISONS = ["customer_cities", "product_categories", "total_revenue"] as const;
+export type Comparison = (typeof COMPARISONS)[number];
+
+export interface ComparisonResult {
+  flat: Row[];
+  normalized: Row[];
+  differences: string[];
+}
+
+export const COMPARISON_ABOUT: Record<Comparison, string> = {
+  customer_cities: "Which city each customer is in.",
+  product_categories: "Which category each product is in.",
+  total_revenue: "Total revenue across all orders.",
+};
+
+export async function compareDesigns(db: Client, orgId: string, comparison: Comparison): Promise<ComparisonResult> {
+  if (comparison === "customer_cities") {
+    const flat = (
+      await db.query<Row>(
+        `SELECT customer_name AS customer, string_agg(DISTINCT customer_city, ', ' ORDER BY customer_city) AS cities,
+                count(DISTINCT customer_city)::int AS city_count
+         FROM staging.flat_sales WHERE org_id = $1 GROUP BY customer_name ORDER BY customer_name`,
+        [orgId],
+      )
+    ).rows;
+    const normalized = (
+      await db.query<Row>(`SELECT name AS customer, city FROM customers WHERE org_id = $1 ORDER BY name`, [orgId])
+    ).rows;
+    const differences = flat
+      .filter((r) => Number(r.city_count) > 1)
+      .map((r) => {
+        const now = normalized.find((n) => n.customer === r.customer)?.city ?? "unknown";
+        return `${r.customer}: the sheet gives ${r.city_count} cities (${r.cities}) because the city is copied onto every order line and the copies disagree; the customers table stores it once (${now}).`;
+      });
+    return { flat, normalized, differences };
+  }
+
+  if (comparison === "product_categories") {
+    // Only single-product rows: a cell like 'Oils, Pulses' isn't a category.
+    const flat = (
+      await db.query<Row>(
+        `SELECT product_name AS product, string_agg(DISTINCT category, ', ' ORDER BY category) AS categories,
+                count(DISTINCT category)::int AS category_count
+         FROM staging.flat_sales WHERE org_id = $1 AND product_name NOT LIKE '%,%'
+         GROUP BY product_name ORDER BY product_name`,
+        [orgId],
+      )
+    ).rows;
+    const normalized = (
+      await db.query<Row>(
+        `SELECT p.name AS product, c.name AS category
+         FROM products p JOIN categories c ON (c.org_id, c.category_id) = (p.org_id, p.category_id)
+         WHERE p.org_id = $1 ORDER BY p.name`,
+        [orgId],
+      )
+    ).rows;
+    const differences = flat
+      .filter((r) => Number(r.category_count) > 1)
+      .map((r) => {
+        const now = normalized.find((n) => n.product === r.product)?.category ?? "unknown";
+        return `${r.product}: the sheet spells its category ${r.category_count} ways (${r.categories}); the products table links it to one category (${now}).`;
+      });
+    return { flat, normalized, differences };
+  }
+
+  // total_revenue. A sheet cell such as '1850.00, 340.00' can't be multiplied,
+  // so a plain SUM over the sheet must skip those rows (or crash).
+  const flat = (
+    await db.query<Row>(
+      `SELECT coalesce(sum(unit_price::numeric * quantity::int) FILTER (WHERE product_name NOT LIKE '%,%'), 0)::float8 AS revenue_of_summable_rows,
+              (count(*) FILTER (WHERE product_name LIKE '%,%'))::int AS rows_with_several_products
+       FROM staging.flat_sales WHERE org_id = $1`,
+      [orgId],
+    )
+  ).rows;
+  const normalized = (
+    await db.query<Row>(
+      `SELECT coalesce(sum(quantity * unit_price), 0)::float8 AS revenue, count(*)::int AS order_lines
+       FROM order_items WHERE org_id = $1`,
+      [orgId],
+    )
+  ).rows;
+  const sheet = flat[0]!;
+  const clean = normalized[0]!;
+  const differences: string[] = [];
+  if (Number(sheet.rows_with_several_products) > 0) {
+    differences.push(
+      `${sheet.rows_with_several_products} sheet rows hold several products in one cell, so they can't be summed without splitting them first. The summable rows give Rs ${sheet.revenue_of_summable_rows}; the normalized tables give Rs ${clean.revenue}, a difference of Rs ${Number(clean.revenue) - Number(sheet.revenue_of_summable_rows)}.`,
+    );
+  }
+  return { flat, normalized, differences };
+}
+
+// ---------------------------------------------------------------------------
+// describe_schema: the business tables' columns, keys and links, read from
+// Postgres's own catalog so it can never drift from the real schema.
+// ---------------------------------------------------------------------------
+
+export const SCHEMA_TABLES = ["customers", "categories", "products", "orders", "order_items"] as const;
+
+const TABLE_ABOUT: Record<(typeof SCHEMA_TABLES)[number], string> = {
+  customers: "One row per customer of the company: name, email and the city they are in now.",
+  categories: "The product categories the company sells in.",
+  products: "The catalog: each product's category and today's list price.",
+  orders: "One row per order: its number, date and the customer who placed it.",
+  order_items: "The lines of each order: product, quantity and the unit price actually paid (kept on purpose, so old orders don't change when list prices do).",
+};
+
+export interface TableShape {
+  table: string;
+  about: string;
+  columns: { name: string; type: string; nullable: boolean }[];
+  primaryKey: string[];
+  unique: string[][];
+  foreignKeys: { columns: string[]; references: string; referencedColumns: string[] }[];
+}
+
+export async function describeSchema(db: Client): Promise<TableShape[]> {
+  const tables = [...SCHEMA_TABLES];
+  const columns = await db.query<{ tbl: string; name: string; type: string; nullable: boolean }>(
+    `SELECT table_name::text AS tbl, column_name::text AS name, data_type::text AS type, is_nullable = 'YES' AS nullable
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = ANY($1)
+     ORDER BY table_name, ordinal_position`,
+    [tables],
+  );
+  const constraints = await db.query<{ tbl: string; kind: string; columns: string[]; ref_table: string | null; ref_columns: string[] | null }>(
+    `SELECT rel.relname::text AS tbl, con.contype::text AS kind,
+            array(SELECT a.attname FROM unnest(con.conkey) WITH ORDINALITY k(n, i)
+                  JOIN pg_attribute a ON (a.attrelid, a.attnum) = (con.conrelid, k.n) ORDER BY k.i)::text[] AS columns,
+            ref.relname::text AS ref_table,
+            CASE WHEN con.contype = 'f' THEN
+              array(SELECT a.attname FROM unnest(con.confkey) WITH ORDINALITY k(n, i)
+                    JOIN pg_attribute a ON (a.attrelid, a.attnum) = (con.confrelid, k.n) ORDER BY k.i)::text[]
+            END AS ref_columns
+     FROM pg_constraint con
+     JOIN pg_class rel ON rel.oid = con.conrelid
+     JOIN pg_namespace ns ON ns.oid = rel.relnamespace
+     LEFT JOIN pg_class ref ON ref.oid = con.confrelid
+     WHERE ns.nspname = 'public' AND rel.relname = ANY($1) AND con.contype IN ('p', 'u', 'f')
+     ORDER BY rel.relname, con.contype, con.conname`,
+    [tables],
+  );
+  return tables.map((table) => {
+    const mine = constraints.rows.filter((c) => c.tbl === table);
+    return {
+      table,
+      about: TABLE_ABOUT[table],
+      columns: columns.rows.filter((c) => c.tbl === table).map(({ name, type, nullable }) => ({ name, type, nullable })),
+      primaryKey: mine.find((c) => c.kind === "p")?.columns ?? [],
+      unique: mine.filter((c) => c.kind === "u").map((c) => c.columns),
+      foreignKeys: mine
+        .filter((c) => c.kind === "f")
+        .map((c) => ({ columns: c.columns, references: c.ref_table ?? "", referencedColumns: c.ref_columns ?? [] })),
+    };
+  });
+}

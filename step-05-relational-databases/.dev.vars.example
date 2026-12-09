@@ -1,0 +1,8 @@
+# Copy to .dev.vars (git-ignored) for local runs.
+BETTER_AUTH_URL=http://localhost:8787
+# At least 32 random bytes, e.g. from: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-me-with-a-long-random-secret
+# Your Neon connection string for the DEV branch (Neon console: Connect).
+# Used by `npm run dev` and `npm run db:migrate`. The step-05 branch's string
+# goes in .dev.vars.step-05 instead (also git-ignored), same variable name.
+DATABASE_URL=postgresql://USER:PASSWORD@HOST/neondb?sslmode=require

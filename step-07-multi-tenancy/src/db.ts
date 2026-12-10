@@ -1,22 +1,27 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
-import { type HandlerContext, tenantOf } from "./tenant-context";
+import { z } from "zod";
+import { type HandlerContext, TIERS, type Tier, tenantOf } from "./tenant-context";
 import { errorCode, logEvent } from "./log";
 import { inTenantTransaction } from "./tenant";
 
 // The one way a tool talks to Postgres (Neon when deployed, the Docker test
-// database in tests):
+// databases in tests):
 //
 //   forTenant(ctx, async (db, orgId) => ...)
 //
 // It takes the company from the VERIFIED token (tenantOf reads the tenant
-// protectMcp resolved for this request; never a tool argument), opens a
-// transaction, sets app.tenant_id to that company with set_config(..., $1,
-// true), runs the tool's queries, and commits. Row-level security (migration
-// 005) then shows the queries only that company's rows, even if a query
-// forgot its filter. The tool still receives orgId and still filters on it
-// (`WHERE org_id = $1`): the policy is the safety net, not the only filter,
-// and test/node/query-check.test.ts fails any query that relies on the net.
+// protectMcp resolved for this request; never a tool argument), connects to
+// THAT company's database (the tenant router, below), opens a transaction,
+// sets app.tenant_id to that company with set_config(..., $1, true), runs the
+// tool's queries, and commits. Row-level security (migration 005) then shows
+// the queries only that company's rows, even if a query forgot its filter.
+// The tool still receives orgId and still filters on it (`WHERE org_id =
+// $1`): the policy is the safety net, not the only filter, and
+// test/node/query-check.test.ts fails any query that relies on the net.
+//
+// Tools never see the tier or the database: the same tool code runs for a
+// shared company and a dedicated one.
 //
 // withConnection is NOT exported, so a tool can't run a query outside
 // forTenant: with no company set, it would see nothing anyway.
@@ -24,8 +29,79 @@ export async function forTenant<T>(
   ctx: HandlerContext,
   fn: (db: Client, orgId: string) => Promise<T>,
 ): Promise<T> {
-  const { orgId } = tenantOf(ctx);
-  return withConnection((db) => inTenantTransaction(db, orgId, (tx) => fn(tx, orgId)));
+  const { orgId, tier } = tenantOf(ctx);
+  const route = routeOf(ctx);
+  // The tier in the tenant context and the route were resolved together by
+  // protectMcp; if they ever disagree, something is wrong: refuse.
+  if (route.tier !== tier) throw new RoutingError("The tenant's tier and database route disagree.");
+  return withConnection(route.binding, (db) => inTenantTransaction(db, orgId, (tx) => fn(tx, orgId)));
+}
+
+// --- The tenant router -----------------------------------------------------
+//
+// The ONE place that turns a company into a database connection.
+//   shared     -> HYPERDRIVE, the shared database (row-level security)
+//   dedicated  -> the company's own HYPERDRIVE_TENANT_* binding, its own Neon
+//                 database (which runs the same migrations, RLS included)
+// It fails CLOSED: a company with no tenants row, or one whose binding this
+// Worker doesn't have, is refused. Nothing ever falls back to the shared
+// database.
+
+export const SHARED_BINDING = "HYPERDRIVE";
+const DEDICATED_BINDING = /^HYPERDRIVE_TENANT_[A-Z0-9_]{1,40}$/;
+
+// Thrown when a company can't be routed. Its message is ours, safe to log.
+export class RoutingError extends Error {}
+
+const RouteSchema = z.object({
+  tier: z.enum(TIERS),
+  binding: z.union([z.literal(SHARED_BINDING), z.string().regex(DEDICATED_BINDING)]),
+});
+export type Route = z.infer<typeof RouteSchema>;
+
+// The route protectMcp attached to this request, next to the tenant. Not
+// part of TenantContext on purpose: tools read the tenant, never the route.
+function routeOf(ctx: HandlerContext): Route {
+  const parsed = RouteSchema.safeParse(ctx.http?.authInfo?.extra?.route);
+  if (!parsed.success) throw new RoutingError("No database route on this request.");
+  return parsed.data;
+}
+
+export type RouteLookup =
+  | { ok: true; route: Route }
+  | { ok: false; reason: "not_registered" | "binding_missing" };
+
+// Reads the company's row in the tenants table (migration 006, in the SHARED
+// database), inside a transaction set to that company, so row-level security
+// lets stockroom_app see that one row and no other.
+export async function lookupRoute(orgId: string): Promise<RouteLookup> {
+  const row = await withConnection(SHARED_BINDING, (db) =>
+    inTenantTransaction(db, orgId, async (tx) => {
+      const { rows } = await tx.query<{ tier: Tier; db_binding: string | null }>(
+        "SELECT tier, db_binding FROM tenants WHERE org_id = $1",
+        [orgId],
+      );
+      return rows[0];
+    }),
+  );
+  if (!row) return { ok: false, reason: "not_registered" };
+  const route = RouteSchema.safeParse({ tier: row.tier, binding: row.tier === "shared" ? SHARED_BINDING : row.db_binding });
+  if (!route.success || !hasHyperdrive(route.data.binding)) return { ok: false, reason: "binding_missing" };
+  return { ok: true, route: route.data };
+}
+
+// The binding's object from the Worker's env. Env is typed from
+// wrangler.jsonc, but a dedicated binding is picked by NAME at run time, so we
+// read env as a plain record and check the shape ourselves.
+function hyperdriveConnectionString(binding: string): string | null {
+  const value = (env as unknown as Record<string, unknown>)[binding];
+  if (typeof value !== "object" || value === null) return null;
+  const connectionString = (value as { connectionString?: unknown }).connectionString;
+  return typeof connectionString === "string" ? connectionString : null;
+}
+
+function hasHyperdrive(binding: string): boolean {
+  return hyperdriveConnectionString(binding) !== null;
 }
 
 // Why a new Client per call and not a pool kept in a variable: a Worker must
@@ -37,10 +113,12 @@ export async function forTenant<T>(
 // mode Hyperdrive keeps one Neon connection for the whole BEGIN...COMMIT, so
 // the company set inside it applies to every query of the tool.
 //
-// The connection string comes from the HYPERDRIVE binding and logs in as the
-// least-privilege role stockroom_app (migration 004), never the owner.
-async function withConnection<T>(fn: (db: Client) => Promise<T>): Promise<T> {
-  const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+// Every Hyperdrive config logs in as the least-privilege role stockroom_app
+// (migration 004), never the owner.
+async function withConnection<T>(binding: string, fn: (db: Client) => Promise<T>): Promise<T> {
+  const connectionString = hyperdriveConnectionString(binding);
+  if (!connectionString) throw new RoutingError(`This Worker has no Hyperdrive binding named ${binding}.`);
+  const db = new Client({ connectionString });
   // If Neon drops the connection mid-request, pg emits an "error" event. With
   // no listener, that event is an unhandled error that crashes the request;
   // with one, we log its code (never the error itself, which can quote rows

@@ -11,8 +11,8 @@ import { env } from "cloudflare:workers";
 import { Client } from "pg";
 import { errorCode } from "../src/log";
 
-export async function withOwnerDb<T>(fn: (db: Client) => Promise<T>): Promise<T> {
-  const db = new Client({ connectionString: env.TEST_OWNER_DB_URL });
+export async function withOwnerDb<T>(fn: (db: Client) => Promise<T>, url: string = env.TEST_OWNER_DB_URL): Promise<T> {
+  const db = new Client({ connectionString: url });
   db.on("error", (err) => console.error("owner connection error", errorCode(err)));
   await db.connect();
   try {
@@ -21,3 +21,7 @@ export async function withOwnerDb<T>(fn: (db: Client) => Promise<T>): Promise<T>
     await db.end();
   }
 }
+
+// The same, on the DEDICATED test database (step 07): what an enterprise
+// company's own Neon database is in production.
+export const withDedicatedOwnerDb = <T>(fn: (db: Client) => Promise<T>): Promise<T> => withOwnerDb(fn, env.TEST_DEDICATED_OWNER_DB_URL);

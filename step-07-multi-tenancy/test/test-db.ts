@@ -32,6 +32,14 @@ export const TEST_APP_URL = appUrl(TEST_DB_NAME);
 // The superuser on step07_test: skips row-level security. Test-only.
 export const TEST_BYPASS_URL = bypassUrl(TEST_DB_NAME);
 
+// The second tenant database (step 07): what a dedicated (enterprise)
+// company's own Neon database is in production. Built by global setup with
+// the very same migrations, and reached through the second Hyperdrive
+// binding, HYPERDRIVE_TENANT_ENTERPRISE.
+export const TEST_DEDICATED_DB_NAME = "step07_dedicated_test";
+export const TEST_DEDICATED_DB_URL = ownerUrl(TEST_DEDICATED_DB_NAME);
+export const TEST_DEDICATED_APP_URL = appUrl(TEST_DEDICATED_DB_NAME);
+
 // The guard every reset goes through. Wiping a database is only allowed when
 // it is on this computer AND its name says it is a test database, so a
 // mistake in a config file can never wipe a Neon branch.

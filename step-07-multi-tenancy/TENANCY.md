@@ -106,9 +106,16 @@ What the copied step 6 server does, read from `src/`:
 
 ## Known limits
 
-To be filled in at instruction 5 (for example: the server sends no email, so
-an invitation is accepted only by a signed-in user whose verified email
-matches it).
+- **Every company must be registered before it can use the server.** The
+  tenants table (migration 006) has no default row: a company with none is
+  refused ("isn't set up on Stockroom yet"), so an enterprise company whose
+  row went missing can never be sent to the shared database by guesswork.
+  The owner registers each company with `npm run db:set-tier`. A brand-new
+  sign-up is refused until then.
+- **Moving a company between tiers moves no data.** `db:set-tier` only
+  changes where the router looks. Copy the company's rows to its new
+  database first.
+- Instruction 5 adds the invitation limits (the server sends no email).
 
 ## Cross-tenant test results
 

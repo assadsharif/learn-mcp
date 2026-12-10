@@ -7,7 +7,10 @@ import { forTenant } from "../src/db";
 // forTenant sets the company the way row-level security needs.
 
 // A tool handler's context, as protectMcp builds it for a verified token.
-function ctxFor(orgId: string): { http: { authInfo: AuthInfo } } {
+// The route is what the tenant router (lookupRoute) found for the company.
+const SHARED = { tier: "shared", binding: "HYPERDRIVE" } as const;
+const DEDICATED = { tier: "dedicated", binding: "HYPERDRIVE_TENANT_ENTERPRISE" } as const;
+function ctxFor(orgId: string, route: { tier: "shared" | "dedicated"; binding: string } = SHARED): { http: { authInfo: AuthInfo } } {
   return {
     http: {
       authInfo: {
@@ -15,7 +18,8 @@ function ctxFor(orgId: string): { http: { authInfo: AuthInfo } } {
         clientId: "c",
         scopes: [],
         extra: {
-          tenant: { userId: "user-test-1", orgId, role: "member", tier: "shared", requestId: "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b" },
+          tenant: { userId: "user-test-1", orgId, role: "member", tier: route.tier, requestId: "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b" },
+          route,
         },
       },
     },
@@ -65,5 +69,25 @@ describe("forTenant", () => {
     // A fresh call still works, so the failed one didn't leave anything broken.
     const row = await forTenant(ctx, async (db) => (await db.query<{ ok: number }>("SELECT 1 AS ok")).rows[0]);
     expect(row?.ok).toBe(1);
+  });
+
+  it("reaches the dedicated database when the route says so, still as stockroom_app", async () => {
+    const info = await forTenant(
+      ctxFor("org_dbtest_0002", DEDICATED),
+      async (db) => (await db.query<{ db: string; me: string }>("SELECT current_database() AS db, current_user AS me")).rows[0],
+    );
+    expect(info).toEqual({ db: "step07_dedicated_test", me: "stockroom_app" });
+  });
+
+  it("refuses a route whose tier disagrees with the tenant's", async () => {
+    const ctx = ctxFor("org_dbtest_0003", SHARED);
+    (ctx.http.authInfo.extra as { route: unknown }).route = DEDICATED;
+    await expect(forTenant(ctx, async () => 1)).rejects.toThrow(/disagree/);
+  });
+
+  it("refuses a request with no route, rather than guessing the shared database", async () => {
+    const ctx = ctxFor("org_dbtest_0004");
+    delete (ctx.http.authInfo.extra as { route?: unknown }).route;
+    await expect(forTenant(ctx, async () => 1)).rejects.toThrow(/No database route/);
   });
 });

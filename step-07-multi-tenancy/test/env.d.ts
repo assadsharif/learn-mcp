@@ -6,6 +6,7 @@ declare global {
     interface Env {
       TEST_MIGRATIONS: D1Migration[];
       TEST_OWNER_DB_URL: string;
+      TEST_DEDICATED_OWNER_DB_URL: string;
     }
   }
 }

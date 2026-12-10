@@ -7,6 +7,8 @@
 // because CIMD would need to fetch a public HTTPS metadata document.
 
 import { exports } from "cloudflare:workers";
+import { setTier } from "../scripts/tenant-registry.ts";
+import { withOwnerDb } from "./owner-db";
 
 export const ORIGIN = "http://localhost:8787";
 export const MCP_URL = `${ORIGIN}/mcp`;
@@ -70,9 +72,18 @@ export async function tokenFor(userId: string, orgId: string): Promise<string> {
   return token;
 }
 
+// Registers a company in the shared test database's tenants table
+// (migration 006), as `npm run db:set-tier` does on Neon. Without a row, /mcp
+// refuses the company (no silent default).
+export async function registerTenant(orgId: string, tier: "shared" | "dedicated" = "shared", binding: string | null = null): Promise<void> {
+  await withOwnerDb((db) => setTier(db, orgId, tier, binding));
+}
+
 // Signs up a new user (which also creates their personal company) and
-// connects a client for them. Returns the access token for /mcp.
-export async function connectNewUser(email: string, resource = MCP_URL): Promise<Connected> {
+// connects a client for them. Returns the access token for /mcp. Their
+// company is registered as a shared-tier tenant unless `registerCompany` is
+// false.
+export async function connectNewUser(email: string, resource = MCP_URL, { registerCompany = true } = {}): Promise<Connected> {
   const password = "correct-horse-battery-staple";
 
   const signUp = await call("/api/auth/sign-up/email", {
@@ -143,5 +154,7 @@ export async function connectNewUser(email: string, resource = MCP_URL): Promise
   });
   if (!tokenResponse.ok) await fail("token exchange", tokenResponse);
   const { access_token } = (await tokenResponse.json()) as { access_token: string };
-  return { accessToken: access_token, userId, orgId: String(claimsOf(access_token).org_id), cookie };
+  const orgId = String(claimsOf(access_token).org_id);
+  if (registerCompany) await registerTenant(orgId);
+  return { accessToken: access_token, userId, orgId, cookie };
 }

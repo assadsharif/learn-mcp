@@ -46,7 +46,7 @@ async function withPlanted<T>(setup: string[], check: () => Promise<T>): Promise
 const plantedReport = (setup: string[]) => withPlanted(setup, async () => connectorProblems(await roleReport(owner)));
 
 describe("row-level security in the catalog", () => {
-  it("is enabled and FORCED on all eight company tables, with one policy each", async () => {
+  it("is enabled and FORCED on all nine company tables, with one policy each", async () => {
     const report = await roleReport(owner);
     expect(report.tables.map((t) => t.table)).toEqual(TENANT_TABLES);
     for (const t of report.tables) {
@@ -124,7 +124,7 @@ describe("row-level security in the catalog", () => {
 describe("row-level security in action", () => {
   const count = async (db: Client, sql: string) => Number((await db.query(sql)).rows[0].n);
 
-  it("with no company set, stockroom_app and the owner see no rows in any of the eight tables", async () => {
+  it("with no company set, stockroom_app and the owner see no rows in any of the nine tables", async () => {
     for (const table of TENANT_TABLES) {
       // stockroom_app can't even read two of the staging tables (004 grants
       // it no SELECT there): "permission denied" counts as seeing nothing.

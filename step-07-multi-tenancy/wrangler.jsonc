@@ -36,10 +36,24 @@
 	// to step-07-dev with the string in .env
 	// (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE).
 	// Never put a localConnectionString here.
+	// The enterprise tier (TENANCY.md): a company with its own Neon database
+	// gets its own binding, named HYPERDRIVE_TENANT_<NAME>. The tenants table
+	// (migration 006) says which company uses which; only the tenant router
+	// in src/db.ts reads it.
+	//   learn-mcp-step-07-enterprise-prod  e15f664eb022405c91432c8543f3570b
+	//     -> Neon project learn-mcp-step-07-enterprise, production branch,
+	//        as stockroom_app, caching disabled.
+	// Locally, wrangler dev reads its string from .env:
+	// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_ENTERPRISE
+	// (the enterprise project's dev branch).
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
-			"id": "51ff8a123d004954a22fcfadcbd06a76"
+			"id": "e15f664eb022405c91432c8543f3570b"
+		},
+		{
+			"binding": "HYPERDRIVE_TENANT_ENTERPRISE",
+			"id": "e15f664eb022405c91432c8543f3570b"
 		}
 	],
 	// Better Auth's database: users, sessions, OAuth clients and tokens,

@@ -1,6 +1,6 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
-import { TEST_APP_URL, TEST_DB_URL } from "./test/test-db.ts";
+import { TEST_APP_URL, TEST_DB_URL, TEST_DEDICATED_APP_URL, TEST_DEDICATED_DB_URL } from "./test/test-db.ts";
 
 // The D1 auth schema, read here in Node and applied inside the Workers
 // runtime by test/apply-migrations.ts before the tests run.
@@ -13,6 +13,9 @@ const migrations = await readD1Migrations("./migrations");
 // least-privilege role the deployed Worker uses. Set here, for this test run
 // only, it overrides whatever your shell or .env holds.
 process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = TEST_APP_URL;
+// The dedicated (enterprise) tenant database: a second Docker database, also
+// as stockroom_app.
+process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_ENTERPRISE = TEST_DEDICATED_APP_URL;
 
 export default defineConfig({
   // pg finds its Workers socket in pg-cloudflare, which only exports it under
@@ -46,10 +49,11 @@ export default defineConfig({
                 BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-real-0123456789",
                 // Test-only: the owner connection, for seeding (test/owner-db.ts).
                 TEST_OWNER_DB_URL: TEST_DB_URL,
+                TEST_DEDICATED_OWNER_DB_URL: TEST_DEDICATED_DB_URL,
               },
               // Same string as above, stated again so the binding can't fall
               // back to anything else.
-              hyperdrives: { HYPERDRIVE: TEST_APP_URL },
+              hyperdrives: { HYPERDRIVE: TEST_APP_URL, HYPERDRIVE_TENANT_ENTERPRISE: TEST_DEDICATED_APP_URL },
             },
           }),
         ],

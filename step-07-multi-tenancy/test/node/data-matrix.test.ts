@@ -5,7 +5,7 @@
 //
 //   roles:      stockroom_app (the Worker) and stockroom_owner (migrations
 //               and seeds; like neondb_owner minus BYPASSRLS)
-//   tables:     the eight company tables (TENANT_TABLES)
+//   tables:     the nine company tables (TENANT_TABLES)
 //   companies:  ALPHA (the one we act as) and BRAVO (the other one), each a
 //               copy of the demo sales
 //
@@ -39,7 +39,9 @@ let superuser: Client;
 
 // What stockroom_app was granted in migration 004. Everything else is
 // refused with "permission denied" before row-level security is even asked.
-const APP_CAN_READ = ["public.customers", "public.categories", "public.products", "public.orders", "public.order_items", "staging.flat_sales"];
+// (Migration 006 adds SELECT on public.tenants: the router reads a company's
+// own tier.)
+const APP_CAN_READ = ["public.customers", "public.categories", "public.products", "public.orders", "public.order_items", "public.tenants", "staging.flat_sales"];
 const APP_CAN_INSERT = ["public.orders", "public.order_items"];
 
 interface Ids {
@@ -92,6 +94,8 @@ beforeAll(async () => {
          VALUES ($1, 'customer', 'seed@matrix.test', 'customer_city', 'Nowhere', 'matrix seed row')`,
         [org],
       );
+      // Each company is registered in the tenants table (migration 006).
+      await owner.query("INSERT INTO tenants (org_id, tier) VALUES ($1, 'shared')", [org]);
     });
     truth[org] = {};
     for (const table of TENANT_TABLES) {
@@ -145,6 +149,14 @@ function newRow(table: string, org: string): [string, unknown[]] {
       return [
         `INSERT INTO staging.cleanup_decisions (org_id, entity, entity_key, field, chosen_value, reason)
          VALUES ($1, 'customer', 'probe@matrix.test', 'customer_city', 'Nowhere', 'matrix probe row')`,
+        [org],
+      ];
+    case "public.tenants":
+      // Every company already has its one row (org_id is the key), so the
+      // probe writes it again: an upsert, which is still an INSERT to the
+      // privilege check and to the policy's WITH CHECK.
+      return [
+        "INSERT INTO tenants (org_id, tier) VALUES ($1, 'shared') ON CONFLICT (org_id) DO UPDATE SET tier = EXCLUDED.tier",
         [org],
       ];
     default:

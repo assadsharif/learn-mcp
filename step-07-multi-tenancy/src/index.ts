@@ -6,7 +6,7 @@ import { getAuth } from "./auth";
 import { protectMcp } from "./identity";
 import { type HandlerContext, tenantOf } from "./tenant-context";
 import { MemberSchema, listMembers } from "./members";
-import { forTenant } from "./db";
+import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { createOrder } from "./orders";
 import { consentPage, noCompanyPage, signInPage } from "./pages";
@@ -49,6 +49,10 @@ function toolError(text: string) {
 // itself, so no row from any company can reach it through an error.
 function dbError(tool: string, ctx: HandlerContext, err: unknown) {
   logDbFailure(tool, tenantOf(ctx).orgId, err);
+  // The tenant router refused (src/db.ts): retrying won't help, so say so.
+  if (err instanceof RoutingError) {
+    return toolError("This company's database isn't connected to this server. Nothing was changed. Tell the user to contact Stockroom support.");
+  }
   return toolError("The sales database didn't answer. Nothing was changed. Wait a moment and try the same call again.");
 }
 
@@ -480,9 +484,10 @@ export default {
     }
 
     // /mcp needs a valid access token for this server. protectMcp verifies
-    // it, resolves the tenant context (company, user, current role, tier and
-    // a request ID), and hands it to the MCP handler as authInfo, which the
-    // SDK passes to every tool, resource and prompt handler.
+    // it, resolves the tenant context (src/tenant-context.ts) and the
+    // company's database route, and hands them to the MCP handler as
+    // authInfo, which the SDK passes to every tool, resource and prompt
+    // handler.
     if (pathname === "/mcp") {
       return protectedMcp(request);
     }

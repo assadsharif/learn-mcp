@@ -6,7 +6,7 @@ BETTER_AUTH_URL=http://localhost:8787
 BETTER_AUTH_SECRET=replace-me-with-a-long-random-secret
 
 # ---------------------------------------------------------------------------
-# Three more git-ignored files, each with ONE connection string:
+# More git-ignored files, each with ONE connection string per line:
 #
 # .env  (the Worker's local database, through the HYPERDRIVE binding)
 #   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:PASSWORD@DIRECT-HOST/neondb?sslmode=require
@@ -20,6 +20,23 @@ BETTER_AUTH_SECRET=replace-me-with-a-long-random-secret
 #
 # .dev.vars.step-07  (the same, on the step-07 production branch)
 #   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# The enterprise tier (step 07): a company's own Neon project,
+# learn-mcp-step-07-enterprise, with a production branch and a dev branch.
+#
+# .env, a SECOND line (the dedicated database, through the
+# HYPERDRIVE_TENANT_ENTERPRISE binding; wrangler dev won't start without it)
+#   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_ENTERPRISE=postgresql://stockroom_app:PASSWORD@DIRECT-HOST/neondb?sslmode=require
+#   The enterprise project's dev branch, DIRECT host, as stockroom_app.
+#
+# .dev.vars.step-07-enterprise-dev  (the enterprise dev branch, OWNER)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# .dev.vars.step-07-enterprise  (the enterprise production branch, OWNER)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# npm run db:migrate:all:dev   step-07-dev, then the enterprise dev branch
+# npm run db:migrate:all       step-07, then the enterprise production branch
 #
 # The owner strings are read only by the npm db:* scripts (node --env-file),
 # never by the Worker.

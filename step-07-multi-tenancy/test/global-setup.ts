@@ -8,13 +8,21 @@ import {
   TEST_APP_PASSWORD,
   TEST_DB_NAME,
   TEST_DB_URL,
+  TEST_DEDICATED_DB_NAME,
+  TEST_DEDICATED_DB_URL,
   TEST_OWNER_PASSWORD,
   TEST_OWNER_ROLE,
   assertSafeTestDb,
 } from "./test-db.ts";
 
+// The shared database and the dedicated one, each built the same way.
+const DATABASES = [
+  { name: TEST_DB_NAME, url: TEST_DB_URL },
+  { name: TEST_DEDICATED_DB_NAME, url: TEST_DEDICATED_DB_URL },
+];
+
 export default async function setup(): Promise<void> {
-  assertSafeTestDb(TEST_DB_URL);
+  for (const { url } of DATABASES) assertSafeTestDb(url);
 
   const admin = new Client({ connectionString: TEST_ADMIN_URL });
   try {
@@ -34,19 +42,24 @@ export default async function setup(): Promise<void> {
         ? `ALTER ROLE ${TEST_OWNER_ROLE} WITH ${attrs} PASSWORD '${TEST_OWNER_PASSWORD}'`
         : `CREATE ROLE ${TEST_OWNER_ROLE} WITH ${attrs} PASSWORD '${TEST_OWNER_PASSWORD}'`,
     );
-    await admin.query(`DROP DATABASE IF EXISTS ${TEST_DB_NAME} WITH (FORCE)`);
-    await admin.query(`CREATE DATABASE ${TEST_DB_NAME} OWNER ${TEST_OWNER_ROLE}`);
+    for (const { name } of DATABASES) {
+      await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      await admin.query(`CREATE DATABASE ${name} OWNER ${TEST_OWNER_ROLE}`);
+    }
   } finally {
     await admin.end();
   }
 
-  // Migrations run as the owner, as on Neon.
-  const db = new Client({ connectionString: TEST_DB_URL });
-  await db.connect();
-  try {
-    await migrate(db, "db/migrations");
-  } finally {
-    await db.end();
+  // Migrations run as the owner, as on Neon: the same files on every tenant
+  // database.
+  for (const { url } of DATABASES) {
+    const db = new Client({ connectionString: url });
+    await db.connect();
+    try {
+      await migrate(db, "db/migrations");
+    } finally {
+      await db.end();
+    }
   }
 
   // Migration 004 creates stockroom_app without a password (it's committed

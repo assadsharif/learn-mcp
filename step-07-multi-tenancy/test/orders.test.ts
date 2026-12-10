@@ -111,7 +111,8 @@ describe("list_orders", () => {
   it("gives nextCursor only while more orders match, and a short page at the end", async () => {
     const first = await list(alice, { limit: 50 });
     expect(ordersOf(first)).toHaveLength(50);
-    expect(cursorOf(first)).toMatch(/^[A-Za-z0-9_-]+$/);
+    // The position, then its signature (src/cursor.ts).
+    expect(cursorOf(first)).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
     expect(textOf(first)).toContain("call list_orders again");
     const { orders } = await allPages(alice, { limit: 50 });
     expect(orders.length % 50).toBe(truth.orders % 50);

@@ -62,7 +62,8 @@ export default defineConfig({
         ],
         test: {
           name: "worker",
-          include: ["test/*.test.ts"],
+          // test/tenancy/: the cross-tenant suite (instruction 7).
+          include: ["test/*.test.ts", "test/tenancy/*.test.ts"],
           setupFiles: ["./test/apply-migrations.ts"],
           // The first request in a run makes Vitest transform Better Auth's
           // large module tree (about 15 s on this machine); later tests take

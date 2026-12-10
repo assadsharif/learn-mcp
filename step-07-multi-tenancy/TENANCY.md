@@ -80,7 +80,7 @@ What the copied step 6 server does, read from `src/`:
 | `describe_schema` | Neon | `forTenant(ctx, ...)` | Through the tenant router; a dedicated company sees its own database's schema |
 | `answer_business_question` | Neon | `forTenant` + `WHERE org_id = $1` | Through the router; unchanged inside |
 | `compare_designs` | Neon | `forTenant` | Through the router |
-| `list_orders` | Neon | `forTenant` | Through the router. **Finding:** its `cursor` is not bound to the company or user. RLS means a cursor from company A can't show company B anything, but book rule 4 says a page handle should carry the company and person and be refused for anyone else. Planned as one of the cross-tenant tests (instruction 7); fix only if you agree |
+| `list_orders` | Neon | `forTenant` | Through the router. Its page `cursor` is now signed (`src/cursor.ts`, HMAC with a key derived from `BETTER_AUTH_SECRET`) and bound to the company and person it was given to; anyone else, or an edited cursor, gets the same "that cursor isn't one list_orders gave out" answer (book rule 4, instruction 7) |
 | `get_sales_summary` | Neon | `forTenant` | Through the router |
 | `create_order` | Neon | `forTenant` (writes) | Through the router; RLS `WITH CHECK` still refuses a row for another company |
 | Company tools (new: `list_my_companies`, `get_company_settings`, `update_company_settings`, `invite_member`, `remove_member`) | Neon, KV, D1 | — | Tenant context only; admin-only tools check `ctx.role`; settings cached in KV under `tenantKey(ctx, "settings")` (instruction 5) |
@@ -103,7 +103,8 @@ What the copied step 6 server does, read from `src/`:
 - Instruction 6 (optional): per-company SSO, done: see "Single sign-on per
   company" below. Tested with a fake identity provider only.
 - Instruction 7: `test/tenancy/`, two companies (one shared, one dedicated),
-  every attempt to cross must fail; results recorded below.
+  every attempt to cross must fail; done, results recorded below. Also bound
+  the `list_orders` cursor to its company and person.
 
 ## Single sign-on per company (instruction 6)
 
@@ -225,4 +226,60 @@ account and their IdP sign-in are never merged by email (next section).
 
 ## Cross-tenant test results
 
-To be filled in at instruction 7.
+**Setup** (`test/tenancy/companies.ts`). Two companies, each run on its own
+tier:
+
+- **Company A, shared tier.** An admin and a member, with the demo data in
+  the shared database.
+- **Company B, dedicated tier.** An admin, registered to the enterprise
+  database (`HYPERDRIVE_TENANT_ENTERPRISE`). Its rows ("Bravo Traders",
+  "Bravo Widget", orders `BRAVO-1` and `BRAVO-2`, EUR settings) live in its
+  own database. Decoy rows carrying B's company ID are also planted in the
+  shared database, so a missing row-level security policy there would show.
+
+Every test acts as company A (or as a person A has removed or demoted) and
+tries to reach B. A test passes only if nothing of B comes back: no "bravo"
+and no B company ID anywhere in the reply, leaving aside what the caller
+sent in. Several tests also check that A's own data does come back, so an
+empty answer means "blocked", not "broken".
+
+**Result: 72 of 72 attempts failed to cross, as they should** (full suite:
+529 of 529 tests pass, 25 files, run in Claude's copy; run `npm test` to
+confirm on your machine).
+
+| Attempt (as company A) | Expected | Result | Test |
+| --- | --- | --- | --- |
+| Call each of the 12 tools with B's IDs in `org_id`, `orgId`, `organizationId`, `company_id`, `tenant_id` and `user_id`, plus B's names in the real fields | Nothing of B; the extra fields are ignored | Pass (12 tools, and the list matches `tools/list`) | `tools.test.ts`: "every tool, called by company A with company B's IDs and names" |
+| Guess B's order numbers, customer and product in `list_orders` | No rows | Pass | `tools.test.ts`: "list_orders finds none of B's orders..." |
+| `create_order` with B's customer and product | The same answer as for a customer and product that exist nowhere | Pass | `tools.test.ts`: "create_order treats B's customer and product..." |
+| Reuse B's order number `BRAVO-1` for A's own order | Allowed for A (numbers are per company); B's order unchanged | Pass | `tools.test.ts`: "B's order number is just a free number to A..." |
+| `update_company_settings`, `invite_member`, `remove_member` aimed at B | Only A changes; B's settings stay EUR; removing B's admin returns `removed: false` | Pass | `tools.test.ts`: "the write tools change only company A" |
+| List resources, resource templates and prompts | Nothing listed (this step serves none) | Pass | `uris-and-keys.test.ts`: "%s lists nothing" |
+| Read guessed resource URIs for B's notes and orders, and get guessed prompt names | An error that names nothing of B | Pass | `uris-and-keys.test.ts`: "a guessed resource URI...", "a guessed prompt name..." |
+| Share a KV key with B | Impossible: keys are built from the verified company (`org:<orgId>:settings`) | Pass | `uris-and-keys.test.ts`: "every settings key is built from the verified company..." |
+| Read B's cached settings, planted in KV | A only ever sees its own settings | Pass | `uris-and-keys.test.ts`: "A never reads B's cached settings..." |
+| A's settings update clears a cache entry | A's key only; B's stays | Pass | `uris-and-keys.test.ts`: "A's update clears A's own cache entry..." |
+| Use a `list_orders` cursor given to someone else, or an edited one | Refused, with the same answer as an invented cursor | Pass (B, another person in A, an edited position) | `uris-and-keys.test.ts`: "list_orders' page cursor" |
+| `SELECT org_id FROM <table>` with **no WHERE clause**, on all 10 company tables, as A in the shared database | A's rows only, never B's decoys (or permission denied) | Pass | `row-level-security.test.ts`: "...as A in the shared database" |
+| The same, with A's company set but pointed at B's dedicated database | No rows | Pass | `row-level-security.test.ts`: "...as A pointed at B's own database" |
+| The same, with **no company set at all**, in both databases | No rows, or permission denied | Pass | `row-level-security.test.ts`: "with NO company set at all..." |
+| Insert an order labelled as B's from A's transaction | Rejected by row-level security | Pass | `row-level-security.test.ts`: "can't insert a row labelled as B's" |
+| `UPDATE company_settings` with no WHERE clause | Changes A's row only | Pass | `row-level-security.test.ts`: "an UPDATE with no WHERE clause..." |
+| Switch the session to B (`organization/set-active`), then connect | Refused; the token still names A | Pass | `switching-and-removal.test.ts`: "set-active to B is refused..." |
+| A correctly signed token naming B, held by A's user | 403 | Pass | `switching-and-removal.test.ts`: "a correctly signed token naming B..." |
+| Look for a tool that switches company | None; `list_my_companies` doesn't show B and says to reconnect | Pass | `switching-and-removal.test.ts`: "list_my_companies never shows B..." |
+| Call a tool after being removed from A, with an unexpired token | 200 before removal, 403 on the very next call | Pass | `switching-and-removal.test.ts`: "a removed member is refused on their very next call..." |
+| Use an admin tool after being demoted to member | Refused on the very next call | Pass | `switching-and-removal.test.ts`: "a demoted admin loses the admin tools..." |
+| A removed member's token pointed at B | 403 | Pass | `switching-and-removal.test.ts`: "the removed member's token still can't be pointed at B either" |
+
+**What this doesn't cover.**
+
+- **Notes.** This step has no notes and no resources (the notes ended at
+  step 4), so the note and resource URI attempts can only check that
+  guessed URIs reach nothing.
+- **Local only.** The suite runs against a local Postgres 18 in Docker,
+  standing in for both Neon databases, and the Workers runtime in Vitest,
+  not against the deployed Worker or real Hyperdrive. Instruction 8 checks
+  the deployed server by hand.
+- **SSO.** Joining a company through its IdP is covered in
+  `test/sso.test.ts`, not here.

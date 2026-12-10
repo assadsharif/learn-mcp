@@ -11,6 +11,7 @@ import { type Settings, SettingsSchema } from "./settings";
 import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { createOrder } from "./orders";
+import { openCursor, sealCursor } from "./cursor";
 import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage, ssoResultPage, ssoSetupPage } from "./pages";
 import {
   COMPARISON_ABOUT,
@@ -501,7 +502,11 @@ function createServer(): McpServer {
     async ({ from, to, customer, product, limit, cursor }, ctx) => {
       const rangeError = badRange(from, to);
       if (rangeError) return rangeError;
-      const position = cursor === undefined ? undefined : decodeCursor(cursor);
+      // A cursor works only for the company and person it was given to
+      // (src/cursor.ts); anything else gets the same answer as an invented one.
+      const { orgId, userId } = tenantOf(ctx);
+      const opened = cursor === undefined ? undefined : await openCursor({ orgId, userId }, cursor);
+      const position = opened === undefined ? undefined : opened === null ? null : decodeCursor(opened);
       if (position === null) {
         return toolError("That cursor isn't one list_orders gave out. Call list_orders again without a cursor to start from the first page.");
       }
@@ -512,7 +517,7 @@ function createServer(): McpServer {
         return dbError("list_orders", ctx, err);
       }
       const orders = page.orders as z.infer<typeof OrderSchema>[];
-      const nextCursor = page.nextCursor ? encodeCursor(page.nextCursor) : undefined;
+      const nextCursor = page.nextCursor ? await sealCursor({ orgId, userId }, encodeCursor(page.nextCursor)) : undefined;
       const lines = orders.map(
         (o) => `- ${o.order_number}, ${o.order_date}, ${o.customer} (${o.city}): ${o.lines} line(s), ${o.units} unit(s), Rs ${o.total}`,
       );

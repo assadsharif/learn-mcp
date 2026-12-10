@@ -481,7 +481,9 @@ export async function salesSummary(
 // it is copied, never edited. Decoding checks its shape strictly: a damaged
 // or invented cursor is refused with a clear error. Even a forged one can
 // only move the starting point within the caller's own company: the query
-// still filters on org_id, and row-level security still applies.
+// still filters on org_id, and row-level security still applies. On top of
+// that, list_orders signs every cursor for the company and person it was
+// given to (src/cursor.ts), so an edited or borrowed one never gets here.
 const CursorSchema = z.object({ d: z.iso.date(), id: z.number().int().positive() }).strict();
 
 export function encodeCursor(c: Cursor): string {

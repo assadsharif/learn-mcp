@@ -129,3 +129,55 @@ Live /mcp URL: not deployed yet (instruction 8)
 - On my Windows machine the test run prints `db_connection ... error` lines
   (a Postgres socket error as connections close). Every test still passed,
   and Claude's Linux run shows none. Still to look into.
+
+## Instruction 7: cross-tenant test suite (2026-12-10)
+
+### Who did what
+
+- **Claude:** listed every tool, resource, prompt and KV key, then wrote
+  `test/tenancy/`. It has two companies: A on the shared tier, and B on the
+  dedicated tier, with decoy rows under B's ID planted in the shared
+  database. The 72 tests act as A and try to reach B in these ways:
+  - all 12 tools, with B's IDs slipped into the arguments
+  - guessed order numbers, customers and products
+  - guessed resource URIs and prompt names
+  - KV keys, including B's settings planted in the cache
+  - `SELECT` and `UPDATE` with no WHERE clause, on all 10 company tables,
+    in both databases, and with no company set at all
+  - switching to B
+  - after removal and after demotion
+
+  Claude also bound the `list_orders` page cursor to the company and person
+  it was given to (`src/cursor.ts`, HMAC-signed), because an unbound cursor
+  was the one gap found in the listing. Claude wrote the results table in
+  TENANCY.md and ran the full suite in a copy of the step first (529 of 529).
+- **Me:** approved the plan and the cursor change, then ran the typecheck
+  (clean) and the full suite on my machine. Before running it, I predicted
+  that deleting the RLS policy on `orders` would turn the shared-database
+  `orders` test red. I also explained that the decoys matter because an
+  empty result only proves something when B's rows were really there to
+  leak. Claude confirmed both.
+
+### Results
+
+- **Cross-tenant suite: 72 of 72 attempts blocked.** Details and test names
+  are in TENANCY.md, "Cross-tenant test results".
+- **Full suite on my machine: 528 of 529.** The one failure was a
+  30-second timeout in an instruction 4 test ("stops at the first database
+  that fails"). It drops and creates real databases while 24 other files
+  hit the same Docker Postgres. Run alone, it passed in 2.3 s (16 of 16 in
+  `test/node/tenants.test.ts`). This is a timeout under load, not a leak.
+
+### Honest notes
+
+- **The suite is local only.** It runs on Docker Postgres and the Workers
+  runtime in Vitest, not against the deployed Worker, Neon or real
+  Hyperdrive. Instruction 8 checks the deployed server by hand.
+- **No notes or resources in this step,** so the URI attempts can only show
+  that guessed URIs reach nothing.
+- **The `db_connection ... error` lines on Windows:** while writing this
+  suite, Claude found the likely cause. Closing a Postgres connection in
+  the Workers runtime makes pg report an "error" as the socket shuts, and
+  `src/db.ts` logs it. In Claude's copy, a raw test connection with no
+  listener raised two "socket has been closed" errors until a listener was
+  added. Likely harmless, but not proven on my machine.

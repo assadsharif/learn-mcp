@@ -5,6 +5,9 @@
 //   /consent         approve or deny the app's access
 // and one they open from a link an admin sends them:
 //   /accept-invitation  join a company (step 07)
+// and two for single sign-on (step 07, instruction 6):
+//   /sso-setup   a company admin links the company's identity provider
+//   /sso-result  where an SSO sign-in outside a connection ends up
 //
 // Better Auth redirects here with a SIGNED query string (oauth_query). The
 // page sends that query back with the form, so Better Auth can carry on the
@@ -73,7 +76,13 @@ export function signInPage(): Response {
        <button id="submit" type="submit">Sign in</button>
        <p class="error" id="err" role="alert"></p>
      </form>
-     <p class="muted"><a href="#" id="toggle">New here? Create an account</a></p>`,
+     <p class="muted"><a href="#" id="toggle">New here? Create an account</a></p>
+     <h2 style="font-size:1.1rem;margin-top:2rem">Or use your company's sign-in (SSO)</h2>
+     <form id="sso">
+       <label for="workEmail">Work email</label><input id="workEmail" type="email" required autocomplete="email">
+       <button type="submit">Continue with SSO</button>
+       <p class="error" id="ssoErr" role="alert"></p>
+     </form>`,
     `${POST_AND_FOLLOW}
      let signingUp = false;
      const $ = (id) => document.getElementById(id);
@@ -94,6 +103,14 @@ export function signInPage(): Response {
        } else {
          postAndFollow("/api/auth/sign-in/email", { email, password }, $("err"));
        }
+     };
+     // Single sign-on: the email's domain picks the company's identity
+     // provider. The signed OAuth query travels along, so after the IdP the
+     // connection carries on where it left off.
+     $("sso").onsubmit = (e) => {
+       e.preventDefault();
+       postAndFollow("/api/auth/sign-in/sso",
+         { email: $("workEmail").value, callbackURL: "/sso-result", errorCallbackURL: "/sso-result" }, $("ssoErr"));
      };`,
   );
 }
@@ -247,5 +264,89 @@ export function acceptInvitationPage(): Response {
          "<h1>You've joined</h1><p>To work in this company from Claude or ChatGPT, disconnect Stockroom there and connect it again, then pick this company.</p>";
      };
      if (!invitationId) { $("bad").hidden = false; } else { show(); }`,
+  );
+}
+
+// Where an SSO sign-in lands when it wasn't part of connecting an app (inside
+// a connection, the flow carries on to /select-company or /consent instead).
+// Also shows the error the SSO plugin adds to the URL when sign-in fails.
+export function ssoResultPage(): Response {
+  return page(
+    "Single sign-on",
+    `<h1 id="title">You're signed in</h1>
+     <p id="msg">You can close this tab, or <a href="/sso-setup">set up single sign-on</a> if you're your company's admin.</p>`,
+    `const error = new URLSearchParams(location.search).get("error");
+     if (error) {
+       document.getElementById("title").textContent = "Single sign-on didn't work";
+       // textContent, never HTML: the error comes from the URL.
+       document.getElementById("msg").textContent =
+         error === "account not linked" || error === "account_not_linked"
+           ? "An account with this email already exists here, signed in with a password. Sign in with your password instead, and ask Stockroom support if you need the two joined."
+           : "The sign-in was refused (" + error + "). Try again, or ask your company's admin.";
+     }`,
+  );
+}
+
+// For a company ADMIN, signed in on this site: link the company's identity
+// provider (OIDC). The SSO plugin checks the admin role and that the IdP's
+// origin is on this server's vetted list (SSO_IDP_ORIGINS); our hook in
+// src/auth.ts requires a company. The client secret goes from this form
+// straight to the server; never paste it into a chat.
+export function ssoSetupPage(): Response {
+  return page(
+    "Set up single sign-on",
+    `<h1>Set up single sign-on</h1>
+     <p id="out" hidden>Sign in first: <a href="/sign-in">sign in</a> with your admin account, then open this page again.</p>
+     <form id="f" hidden>
+       <p class="muted">Staff who sign in through this identity provider join the company as <strong>members</strong>. Only an admin of the company can do this.</p>
+       <label for="company">Company</label><select id="company" required></select>
+       <label for="providerId">Short name (letters, numbers, dashes)</label><input id="providerId" required pattern="[a-z0-9-]{3,40}" placeholder="acme-okta">
+       <label for="issuer">Issuer URL (from your identity provider)</label><input id="issuer" type="url" required placeholder="https://acme.okta.com">
+       <label for="domain">Staff email domain</label><input id="domain" required placeholder="acme.com">
+       <label for="clientId">Client ID</label><input id="clientId" required autocomplete="off">
+       <label for="clientSecret">Client secret</label><input id="clientSecret" type="password" required autocomplete="off">
+       <button type="submit">Link identity provider</button>
+       <p class="error" id="err" role="alert"></p>
+     </form>
+     <div id="done" hidden>
+       <h2 style="font-size:1.1rem">Linked</h2>
+       <p>In your identity provider, set this app's redirect (callback) URL to:</p>
+       <p><code id="redirect"></code></p>
+     </div>`,
+    `const $ = (id) => document.getElementById(id);
+     (async () => {
+       const session = await fetch("/api/auth/get-session", { credentials: "same-origin" }).then((r) => r.ok ? r.json() : null).catch(() => null);
+       if (!session || !session.user) { $("out").hidden = false; return; }
+       const companies = await fetch("/api/auth/organization/list", { credentials: "same-origin" }).then((r) => r.ok ? r.json() : []).catch(() => []);
+       for (const company of companies) {
+         const option = document.createElement("option");
+         option.value = company.id;
+         option.textContent = company.name;
+         $("company").appendChild(option);
+       }
+       $("f").hidden = false;
+     })();
+     $("f").onsubmit = async (e) => {
+       e.preventDefault();
+       $("err").textContent = "";
+       const res = await fetch("/api/auth/sso/register", {
+         method: "POST",
+         headers: { "content-type": "application/json" },
+         credentials: "same-origin",
+         body: JSON.stringify({
+           organizationId: $("company").value,
+           providerId: $("providerId").value.trim(),
+           issuer: $("issuer").value.trim(),
+           domain: $("domain").value.trim().toLowerCase(),
+           oidcConfig: { clientId: $("clientId").value.trim(), clientSecret: $("clientSecret").value },
+         }),
+       });
+       const data = await res.json().catch(() => ({}));
+       $("clientSecret").value = "";
+       if (!res.ok) { $("err").textContent = data.message || "The identity provider couldn't be linked."; return; }
+       $("f").hidden = true;
+       $("redirect").textContent = data.redirectURI || "";
+       $("done").hidden = false;
+     };`,
   );
 }

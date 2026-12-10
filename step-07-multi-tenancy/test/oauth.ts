@@ -17,7 +17,7 @@ export const MCP_URL = `${ORIGIN}/mcp`;
 // reads the authorization code out of it.
 const REDIRECT_URI = "https://test-client.example/callback";
 
-async function call(path: string, init: RequestInit & { cookie?: string } = {}): Promise<Response> {
+export async function call(path: string, init: RequestInit & { cookie?: string } = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   // Better Auth refuses cross-site POSTs; a browser on our own page sends this Origin.
   headers.set("origin", ORIGIN);
@@ -26,7 +26,7 @@ async function call(path: string, init: RequestInit & { cookie?: string } = {}):
 }
 
 // "name=value" pairs from every Set-Cookie header, ready for a Cookie header.
-function cookiesFrom(response: Response): string {
+export function cookiesFrom(response: Response): string {
   return response.headers
     .getSetCookie()
     .map((c) => c.split(";")[0])

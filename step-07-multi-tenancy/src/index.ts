@@ -11,7 +11,7 @@ import { type Settings, SettingsSchema } from "./settings";
 import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { createOrder } from "./orders";
-import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage } from "./pages";
+import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage, ssoResultPage, ssoSetupPage } from "./pages";
 import {
   COMPARISON_ABOUT,
   COMPARISONS,
@@ -683,6 +683,8 @@ export default {
       if (pathname === "/consent") return consentPage();
       if (pathname === "/select-company") return selectCompanyPage();
       if (pathname === "/accept-invitation") return acceptInvitationPage();
+      if (pathname === "/sso-setup") return ssoSetupPage();
+      if (pathname === "/sso-result") return ssoResultPage();
     }
 
     // /mcp needs a valid access token for this server. protectMcp verifies

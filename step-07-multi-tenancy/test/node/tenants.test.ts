@@ -143,3 +143,16 @@ describe("no tool knows which tier it is using", () => {
     expect(code).not.toMatch(/\btier\b|dedicated|HYPERDRIVE|db_binding|lookupRoute/);
   });
 });
+
+describe("wrangler.jsonc: every company database has its own Hyperdrive config", () => {
+  // In instruction 4 the shared binding was briefly given the enterprise
+  // config's id, which would have sent every shared company to the enterprise
+  // database once deployed. The tests use local connection strings, so only
+  // reading the config itself can catch that.
+  it("gives each HYPERDRIVE* binding a different id", () => {
+    const config = readFileSync("wrangler.jsonc", "utf8");
+    const bindings = [...config.matchAll(/"binding":\s*"(HYPERDRIVE[A-Z_]*)",\s*"id":\s*"([0-9a-f]{32})"/g)].map((m) => ({ binding: m[1], id: m[2] }));
+    expect(bindings.map((b) => b.binding)).toEqual(["HYPERDRIVE", "HYPERDRIVE_TENANT_ENTERPRISE"]);
+    expect(new Set(bindings.map((b) => b.id)).size).toBe(bindings.length);
+  });
+});

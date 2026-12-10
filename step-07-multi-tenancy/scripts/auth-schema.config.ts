@@ -13,6 +13,7 @@ import { betterAuth } from "better-auth";
 import { jwt, organization } from "better-auth/plugins";
 import { mcp } from "@better-auth/mcp";
 import { cimd } from "@better-auth/cimd";
+import { sso } from "@better-auth/sso";
 import { DatabaseSync } from "node:sqlite";
 
 export const auth = betterAuth({
@@ -28,5 +29,6 @@ export const auth = betterAuth({
     jwt(),
     mcp({ resource: "http://localhost:8787/mcp", loginPage: "/sign-in", consentPage: "/consent" }),
     cimd({ fetchClientMetadataResource: fetch, metadataProfile: "mcp-2026-07-28" }),
+    sso(),
   ],
 });

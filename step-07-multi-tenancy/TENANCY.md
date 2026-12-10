@@ -100,9 +100,61 @@ What the copied step 6 server does, read from `src/`:
   migrations across every tenant database.
 - Instruction 5: company settings (Neon + KV cache), members, the connect-time
   company picker.
-- Instruction 6 (optional): per-company SSO.
+- Instruction 6 (optional): per-company SSO, done: see "Single sign-on per
+  company" below. Tested with a fake identity provider only.
 - Instruction 7: `test/tenancy/`, two companies (one shared, one dedicated),
   every attempt to cross must fail; results recorded below.
+
+## Single sign-on per company (instruction 6)
+
+**How it works.** A company's admin opens `/sso-setup`, signed in, and links
+the company's own identity provider (IdP: Okta, Entra ID, Google
+Workspace...) over OIDC: issuer, client ID and secret, and the staff email
+domain. The page shows the callback URL to enter in the IdP
+(`/api/auth/sso/callback/<short name>`). Better Auth's SSO plugin stores the
+link in D1 (`ssoProvider`, migration `0002`) with the company's
+`organizationId`. From then on, staff choose "Use your company's sign-in" on
+`/sign-in`, type their work email, sign in at the IdP, and come back:
+
+- A person signing in through the IdP **joins that company as a member**
+  (never admin: the IdP proves who they are, not what they may do here). An
+  admin can promote them with the organization's own role rules.
+- They **land in that company**: the session hook in `src/auth.ts` makes it
+  the session's company, and makes **no** personal company for them. (The
+  plugin adds the membership only after the session is created, so without
+  this, a new SSO user would have landed in an empty personal company.)
+- If they were connecting Claude or ChatGPT, the flow carries on from the
+  IdP to `/consent` (or the picker), and the token's `org_id` is that company.
+- Everything after sign-in is unchanged: `/mcp` re-reads membership and
+  role on every request, so removing an SSO member still locks them out on
+  their next call.
+
+Who can link an IdP: only an **admin of that company** (the plugin checks
+the role, and our hook refuses a provider with no company), and only for an
+IdP whose origin is on the server's vetted list, `SSO_IDP_ORIGINS` in
+`wrangler.jsonc` (the plugin won't contact any other origin). OIDC only; SAML
+is refused.
+
+**How this differs from step 4.** Step 4's SSO prompt added the plugin so
+that staff could *sign in* with a company account: the IdP answered "who is
+this?", and the person then got the same thing as any new sign-up, their own
+empty personal company. Nothing tied the IdP to a company, so the server
+still had no idea which company they worked for. (In this fork, step 4's SSO
+was never built, so this is the first SSO code.) Here the IdP is **linked to
+one organization**, so it also answers "which company?": signing in through
+Acme's IdP makes you a member of Acme, in Acme. The company still comes from
+a verified source (the IdP the person actually signed in through, recorded
+by an admin of that company), never from anything the client sends.
+
+**Someone in two companies.** The IdP decides only the company it is linked
+to; it doesn't remove other memberships. A person who is a member of Acme
+(through Acme's IdP) and of another company (by invitation) signs in through
+Acme's IdP, the session starts in Acme, and then, because they belong to two
+companies, connecting stops at `/select-company` and they choose. The
+connection speaks for the company picked there, for its whole life; to work
+in the other one they reconnect. A second company's IdP would add its own
+membership the same way. What does **not** happen: one person's password
+account and their IdP sign-in are never merged by email (next section).
 
 ## Known limits
 
@@ -124,9 +176,10 @@ What the copied step 6 server does, read from `src/`:
   take their invitation, because a password sign-up proves nothing about the
   inbox. But this server has no email service, so a password sign-up is
   never verified, and **such a person can't accept an invitation yet**.
-  Until Stockroom adds an email service (or single sign-on, instruction 6,
-  whose identity provider vouches for the address), Stockroom support marks
-  a person's address verified by hand, after checking it some other way:
+  Until Stockroom adds an email service, Stockroom support marks a person's
+  address verified by hand, after checking it some other way (staff of a
+  company with single sign-on don't need invitations: they join through the
+  company's IdP):
   `npx wrangler d1 execute learn-mcp-step-07-auth --remote --command "UPDATE user SET emailVerified = 1 WHERE email = 'person@example.com'"`
   (`--local` instead of `--remote` for `wrangler dev`). Invitations last 7
   days; an expired or used one is refused.
@@ -142,6 +195,29 @@ What the copied step 6 server does, read from `src/`:
 - **Removing someone takes effect on their next request, not before.** Their
   access token stays valid until it expires, but `/mcp` re-reads membership
   on every request and refuses them with 403.
+- **An SSO sign-in never joins an existing password account.** The IdP's
+  `email_verified` claim isn't trusted (the plugin's default), and the
+  company's email domain isn't proven over DNS, so a person who already has a
+  password account with the same email gets "account not linked" on
+  `/sso-result` and nothing is joined. Otherwise anyone who could link an IdP
+  could take over accounts by email. Joining the two would need domain
+  verification (a DNS TXT record) or a hand-checked `resolveUser` rule.
+  SSO users are also created with an unverified email.
+- **The IdP's client secret is stored unencrypted in D1** (`ssoProvider.oidcConfig`,
+  the plugin's design). D1 is reachable only by this Worker and the
+  account's owner, but encrypting it is for step 16.
+- **For SSO staff, the IdP decides who works there.** `remove_member` locks
+  an SSO member out on their next request, as for anyone, but if they sign
+  in through the company's IdP again they join again as a member. To remove
+  SSO staff for good, the company removes them in its IdP (access then ends
+  with employment, which is the point of SSO), and an admin removes them
+  here too.
+- **SSO is off until an IdP is vetted.** `SSO_IDP_ORIGINS` is empty in
+  `wrangler.jsonc`. Better Auth also trusts listed origins for redirects,
+  so only a company's real IdP origin goes in the list, after checking it.
+- **Tested with a fake IdP only.** `test/sso.test.ts` drives the whole flow
+  against `test/fake-idp.ts`, which signs real ID tokens; no real IdP
+  (Okta, Entra ID) has been tried.
 - **The organization plugin's own endpoints** (`/api/auth/organization/*`)
   stay reachable by a signed-in browser session and apply the plugin's own
   role checks. The connector's tools don't use them (they write through the

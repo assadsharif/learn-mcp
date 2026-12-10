@@ -21,8 +21,13 @@
 	// issuer and to build the /mcp token audience. .dev.vars overrides it with
 	// http://localhost:8787 for local runs. BETTER_AUTH_SECRET is a secret:
 	// .dev.vars locally, `npx wrangler secret put BETTER_AUTH_SECRET` when deployed.
+	// SSO_IDP_ORIGINS (step 07, instruction 6): the identity providers a
+	// company may link for single sign-on, comma-separated HTTPS origins such
+	// as "https://acme.okta.com". Only vetted IdPs go here: Better Auth also
+	// trusts these origins for redirects. Empty means SSO is off.
 	"vars": {
-		"BETTER_AUTH_URL": "https://learn-mcp-step-07.asadsharif.workers.dev"
+		"BETTER_AUTH_URL": "https://learn-mcp-step-07.asadsharif.workers.dev",
+		"SSO_IDP_ORIGINS": ""
 	},
 	// Business data lives in Neon Postgres, reached ONLY through Hyperdrive,
 	// as the least-privilege role stockroom_app, with query caching OFF (a
@@ -49,7 +54,7 @@
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
-			"id": "e15f664eb022405c91432c8543f3570b"
+			"id": "51ff8a123d004954a22fcfadcbd06a76"
 		},
 		{
 			"binding": "HYPERDRIVE_TENANT_ENTERPRISE",

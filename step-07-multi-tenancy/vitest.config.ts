@@ -47,6 +47,9 @@ export default defineConfig({
                 // and never reach Neon.
                 BETTER_AUTH_URL: "http://localhost:8787",
                 BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-real-0123456789",
+                // The fake identity provider in test/fake-idp.ts (it answers
+                // only inside the test run; nothing leaves the machine).
+                SSO_IDP_ORIGINS: "https://idp.acme-sso.example",
                 // Test-only: the owner connection, for seeding (test/owner-db.ts).
                 TEST_OWNER_DB_URL: TEST_DB_URL,
                 TEST_DEDICATED_OWNER_DB_URL: TEST_DEDICATED_DB_URL,

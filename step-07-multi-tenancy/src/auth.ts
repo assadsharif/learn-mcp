@@ -8,9 +8,11 @@
 
 import { env } from "cloudflare:workers";
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { jwt, organization } from "better-auth/plugins";
 import { mcp } from "@better-auth/mcp";
 import { cimd } from "@better-auth/cimd";
+import { sso } from "@better-auth/sso";
 import { fetchClientMetadataResource } from "./cimd-fetch";
 import { hashPassword, verifyPassword } from "./password";
 
@@ -79,6 +81,48 @@ async function isMember(userId: string, orgId: string): Promise<boolean> {
   return row !== null;
 }
 
+// ---- Per-company single sign-on (step 07, instruction 6) ----
+//
+// A company's admin links the company's own identity provider (IdP: Okta,
+// Entra ID, Google Workspace...) to the company on /sso-setup. Anyone who
+// then signs in through that IdP is a member of that company, and the
+// connection they make speaks for it.
+
+// The IdP origins this server may talk to, from SSO_IDP_ORIGINS in
+// wrangler.jsonc (comma-separated, e.g. "https://acme.okta.com"). The SSO
+// plugin refuses to fetch from any other origin, so an IdP must be vetted and
+// listed here before a company can link it. Empty means SSO is off.
+export const SSO_IDP_ORIGINS = (env.SSO_IDP_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/$/, ""))
+  .filter((origin) => origin.startsWith("https://"));
+
+// The company the SSO provider behind this sign-in is linked to, or null when
+// the session doesn't come from an SSO sign-in. Only the plugin's own
+// callback (/sso/callback/<providerId>) counts: the provider ID comes from
+// that route, after the plugin has checked the IdP's signed ID token.
+type HookContext = { path?: string; params?: Record<string, string | undefined> } | null | undefined;
+async function ssoCompanyOf(ctx: HookContext): Promise<string | null> {
+  if (!ctx?.path?.startsWith("/sso/callback/")) return null;
+  const providerId = ctx.params?.providerId;
+  if (!providerId) return null;
+  const row = await env.AUTH_DB.prepare(`SELECT "organizationId" FROM "ssoProvider" WHERE "providerId" = ?`)
+    .bind(providerId)
+    .first<{ organizationId: string | null }>();
+  return row?.organizationId || null;
+}
+
+// Adds the user to the company as a MEMBER, never an admin: an IdP proves who
+// someone is, not what they may do here. A company admin can promote them.
+async function joinAsMember(userId: string, orgId: string): Promise<void> {
+  if (await isMember(userId, orgId)) return;
+  const adapter = (await getAuth().$context).adapter;
+  await adapter.create({
+    model: "member",
+    data: { organizationId: orgId, userId, role: "member", createdAt: new Date() },
+  });
+}
+
 // Built on the first request, then reused by every later request this copy of
 // the Worker serves. Not built while the module loads: Better Auth writes
 // to D1 when it starts, and Workers forbid database calls at load time
@@ -120,12 +164,50 @@ const createAuth = () => betterAuth({
         // This is done here, not in a "user created" hook, because Better
         // Auth creates the sign-up session BEFORE that hook runs, which would
         // leave the first session with no company.
-        before: async (session) => {
+        //
+        // An SSO sign-in (step 07) is different: the person belongs to the
+        // company whose IdP they used. The SSO plugin would add them only
+        // AFTER this session exists, so without this branch a new SSO user
+        // would get an empty personal company and land there. Instead they
+        // join the IdP's company as a member here, and it becomes the
+        // session's company. No personal company is made for them.
+        before: async (session, ctx) => {
+          const ssoCompany = await ssoCompanyOf(ctx);
+          if (ssoCompany) {
+            await joinAsMember(session.userId, ssoCompany);
+            return { data: { ...session, activeOrganizationId: ssoCompany } };
+          }
           const orgId = (await firstCompanyOf(session.userId)) ?? (await createPersonalCompany(session.userId));
           return { data: { ...session, activeOrganizationId: orgId } };
         },
       },
     },
+  },
+
+  // The vetted IdP origins (see SSO_IDP_ORIGINS above). Better Auth also
+  // accepts these as request origins and redirect targets, which is why only
+  // vetted IdPs go in the list.
+  trustedOrigins: SSO_IDP_ORIGINS,
+
+  // Our own rules for the SSO plugin's endpoints, checked before it runs.
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      const body = (ctx.body ?? {}) as Record<string, unknown>;
+      if (ctx.path === "/sso/register" || ctx.path === "/sso/update-provider") {
+        // OIDC only: SAML is more to secure and isn't needed yet.
+        if (body.samlConfig !== undefined) {
+          throw new APIError("BAD_REQUEST", { message: "This server supports OIDC single sign-on only, not SAML." });
+        }
+      }
+      if (ctx.path === "/sso/register") {
+        // Every IdP belongs to exactly one company. The plugin itself checks
+        // that the caller is an admin of that company. A provider with no
+        // company would only sign people in, with nowhere to put them.
+        if (typeof body.organizationId !== "string" || body.organizationId === "") {
+          throw new APIError("BAD_REQUEST", { message: "Choose the company this identity provider is for (organizationId)." });
+        }
+      }
+    }),
   },
 
   plugins: [
@@ -200,6 +282,19 @@ const createAuth = () => betterAuth({
         }
         return { org_id: referenceId };
       },
+    }),
+
+    // Per-company single sign-on (step 07, instruction 6), OIDC only. A
+    // provider is linked to one company (organizationId, required by the
+    // hook above), and only that company's admins can link, change or remove
+    // it (the plugin checks the role). Everyone who signs in through it
+    // becomes a MEMBER of that company: here for the plugin's own
+    // provisioning, and in the session hook above so they land there.
+    // The IdP's email_verified claim is NOT trusted (the plugin's default),
+    // so an SSO sign-in never takes over an existing account with the same
+    // email; see TENANCY.md, known limits.
+    sso({
+      organizationProvisioning: { defaultRole: "member" },
     }),
 
     // Client ID Metadata Documents: the client's ID is a URL to its own

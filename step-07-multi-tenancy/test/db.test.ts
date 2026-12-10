@@ -10,7 +10,14 @@ import { forTenant } from "../src/db";
 function ctxFor(orgId: string): { http: { authInfo: AuthInfo } } {
   return {
     http: {
-      authInfo: { token: "t", clientId: "c", scopes: [], extra: { identity: { userId: "user-test-1", orgId, role: "member" } } },
+      authInfo: {
+        token: "t",
+        clientId: "c",
+        scopes: [],
+        extra: {
+          tenant: { userId: "user-test-1", orgId, role: "member", tier: "shared", requestId: "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b" },
+        },
+      },
     },
   };
 }
@@ -49,8 +56,8 @@ describe("forTenant", () => {
     expect(seen).toEqual({ tenant: "org_dbtest_0001", sameTransaction: true, orgId: "org_dbtest_0001" });
   });
 
-  it("refuses to run without a verified identity", async () => {
-    await expect(forTenant({}, async () => 1)).rejects.toThrow(/No verified identity/);
+  it("refuses to run without a verified tenant", async () => {
+    await expect(forTenant({}, async () => 1)).rejects.toThrow(/No verified tenant/);
   });
 
   it("still closes the connection and rolls back when the work inside fails", async () => {

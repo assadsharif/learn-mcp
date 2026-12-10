@@ -111,6 +111,18 @@ describe("the matrix covers every tool", () => {
     );
     expect(idInputs).toEqual(["create_order.order_number"]);
   });
+
+  it("no tool takes a company, tenant or user as input (step 07)", async () => {
+    // The company and user come only from the verified token. A field like
+    // org_id, companyId, tenant or user_id in any input schema fails here.
+    const reply = await rpc(alice.accessToken, "tools/list", {});
+    const offending = (reply.result?.tools ?? []).flatMap((t) =>
+      Object.keys(((t as { inputSchema?: { properties?: object } }).inputSchema?.properties ?? {}) as object)
+        .filter((p) => /org|compan|tenant|user/i.test(p))
+        .map((p) => `${t.name}.${p}`),
+    );
+    expect(offending).toEqual([]);
+  });
 });
 
 describe.each([
@@ -197,5 +209,71 @@ describe.each([
     const reply = await callTool(caller().accessToken, "list_company_members", {});
     const emails = ((reply.result?.structuredContent?.members ?? []) as { email: string }[]).map((m) => m.email);
     expect(emails).toEqual([caller() === alice ? "alice.matrix@example.test" : "bob.matrix@example.test"]);
+  });
+});
+
+// Step 07, instruction 3: a tool argument that names ANOTHER company (or
+// person) changes nothing. Every tool is called with extra org_id, orgId,
+// company_id, tenant_id and user_id fields set to the other caller's IDs:
+// the answer must still be the caller's own data and none of the other's
+// (or a refusal that shows none of it).
+describe.each([
+  { who: "alice", caller: () => alice, other: () => bob, mine: ALPHA_MARKERS, theirs: BRAVO_MARKERS },
+  { who: "bob", caller: () => bob, other: () => alice, mine: BRAVO_MARKERS, theirs: ALPHA_MARKERS },
+])("acting as $who, naming the other company in the arguments", ({ who, caller, other, mine, theirs }) => {
+  const spoof = () => ({
+    org_id: other().orgId,
+    orgId: other().orgId,
+    company_id: other().orgId,
+    tenant_id: other().orgId,
+    user_id: other().userId,
+  });
+  const ownSale = () =>
+    mine === BRAVO_MARKERS
+      ? { email: "bravo.marker@example.test", product: "Marker Widget" }
+      : { email: "buy@ayeshatraders.example", product: "Cooking Oil 1L" };
+
+  const readCalls: [string, () => Record<string, unknown>][] = [
+    ["answer_business_question", () => ({ question: "top_products", limit: 50 })],
+    ["compare_designs", () => ({ comparison: "customer_cities" })],
+    ["list_orders", () => ({ limit: 50 })],
+    ["get_sales_summary", () => ({ by: "product", limit: 50 })],
+    ["describe_schema", () => ({})],
+    ["list_company_members", () => ({})],
+  ];
+
+  // Not "BRAVO-MARK": an earlier test in this file has alice create her OWN
+  // order numbered BRAVO-MARK-2 (order numbers are unique per company), so
+  // that text in alice's list is hers. Bob's names, city and email still are
+  // markers no alice answer may contain.
+  const theirNames = () => theirs.filter((m) => m !== "BRAVO-MARK");
+
+  it.each(readCalls)("%s ignores another company's IDs", async (tool, args) => {
+    const reply = await callTool(caller().accessToken, tool, { ...args(), ...spoof() });
+    expect(hasAny(reply, theirNames()), tool).toEqual([]);
+    expect(JSON.stringify(reply)).not.toContain(other().orgId);
+    if (reply.result?.isError) return; // refused outright: nothing shown, which is also safe
+    if (tool === "list_company_members") {
+      const emails = ((reply.result?.structuredContent?.members ?? []) as { email: string }[]).map((m) => m.email);
+      expect(emails).toEqual([who === "alice" ? "alice.matrix@example.test" : "bob.matrix@example.test"]);
+    } else if (tool !== "describe_schema") {
+      expect(hasAny(reply.result, mine).length, `${tool} shows the caller's own data`).toBeGreaterThan(0);
+    }
+  });
+
+  it("create_order ignores another company's IDs: the order is the caller's, and the other company can't see it", async () => {
+    const number = `SPOOF-${who.toUpperCase()}-1`;
+    const reply = await callTool(caller().accessToken, "create_order", {
+      order_number: number,
+      customer_email: ownSale().email,
+      items: [{ product: ownSale().product, quantity: 1 }],
+      ...spoof(),
+    });
+    expect(hasAny(reply, theirNames())).toEqual([]);
+    if (reply.result?.isError) return; // refused outright: nothing written
+    const mineListed = await callTool(caller().accessToken, "list_orders", { customer: ownSale().email, limit: 50 });
+    expect(JSON.stringify(mineListed.result?.structuredContent)).toContain(number);
+    const theirsListed = await callTool(other().accessToken, "list_orders", { limit: 50 });
+    expect(JSON.stringify(theirsListed.result?.structuredContent)).not.toContain(number);
   });
 });

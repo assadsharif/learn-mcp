@@ -3,7 +3,8 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { getAuth } from "./auth";
-import { identityOf, protectMcp } from "./identity";
+import { protectMcp } from "./identity";
+import { type HandlerContext, tenantOf } from "./tenant-context";
 import { MemberSchema, listMembers } from "./members";
 import { forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
@@ -46,8 +47,8 @@ function toolError(text: string) {
 // error CODE for us (src/log.ts: never rows, SQL or connection details), and
 // tell the model something it can act on. The model never sees the error
 // itself, so no row from any company can reach it through an error.
-function dbError(tool: string, ctx: Parameters<typeof identityOf>[0], err: unknown) {
-  logDbFailure(tool, identityOf(ctx).orgId, err);
+function dbError(tool: string, ctx: HandlerContext, err: unknown) {
+  logDbFailure(tool, tenantOf(ctx).orgId, err);
   return toolError("The sales database didn't answer. Nothing was changed. Wait a moment and try the same call again.");
 }
 
@@ -94,7 +95,7 @@ function createServer(): McpServer {
       annotations: READ_ONLY,
     },
     async ({ limit, offset }, ctx) => {
-      const { orgId, role } = identityOf(ctx);
+      const { orgId, role } = tenantOf(ctx);
       // The role was looked up in the database for THIS request, so a demoted
       // admin is refused on their next call.
       if (role !== "admin") {
@@ -479,8 +480,9 @@ export default {
     }
 
     // /mcp needs a valid access token for this server. protectMcp verifies
-    // it, resolves the user, company and current role, and hands them to the
-    // MCP handler as authInfo, which the SDK passes to every tool handler.
+    // it, resolves the tenant context (company, user, current role, tier and
+    // a request ID), and hands it to the MCP handler as authInfo, which the
+    // SDK passes to every tool, resource and prompt handler.
     if (pathname === "/mcp") {
       return protectedMcp(request);
     }

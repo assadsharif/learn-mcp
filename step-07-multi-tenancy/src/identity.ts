@@ -1,25 +1,22 @@
-// Who is calling, and for which company: resolved ONCE per /mcp request,
-// here and nowhere else.
+// Who is calling, and for which company: the tenant context (see
+// src/tenant-context.ts) is resolved ONCE per /mcp request, here and nowhere
+// else.
 //
-//   userId  from the verified token's subject (sub)
-//   orgId   from the verified token's org_id: the company chosen when the
-//           user connected the app. Never from a tool argument.
-//   role    looked up in D1's membership table on EVERY request, so removing
-//           someone or demoting them takes effect on their very next call,
-//           even though their token is still valid.
+//   userId     from the verified token's subject (sub)
+//   orgId      from the verified token's org_id: the company chosen when the
+//              user connected the app. Never from a tool argument.
+//   role       looked up in D1's membership table on EVERY request, so
+//              removing someone or demoting them takes effect on their very
+//              next call, even though their token is still valid.
+//   tier       which isolation tier the company is on (tierOf below)
+//   requestId  a fresh random ID for this request
 
 import { env } from "cloudflare:workers";
 import { requireMcpAuth } from "@better-auth/mcp";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { MCP_RESOURCE, ROLES, getAuth } from "./auth";
-
-export const IdentitySchema = z.object({
-  userId: z.string().min(1),
-  orgId: z.string().min(1),
-  role: z.enum(ROLES),
-});
-export type Identity = z.infer<typeof IdentitySchema>;
+import { MCP_RESOURCE, getAuth } from "./auth";
+import { ROLES, type TenantContext, TenantContextSchema, type Tier } from "./tenant-context";
 
 // The verified access token's claims we rely on. Better Auth has already
 // checked the signature, issuer, audience (MCP_RESOURCE) and expiry.
@@ -36,6 +33,13 @@ async function currentRole(userId: string, orgId: string): Promise<string | null
     .bind(userId, orgId)
     .first<{ role: string }>();
   return row?.role ?? null;
+}
+
+// The company's isolation tier. Every company is on the shared tier until
+// instruction 4 adds the tenants table and the tenant router; this function
+// is where that lookup will go, so nothing else changes when it does.
+async function tierOf(_orgId: string): Promise<Tier> {
+  return "shared";
 }
 
 // A JSON-RPC error the client can show. 403, not 401: the token is fine,
@@ -69,7 +73,18 @@ export function protectMcp(next: IdentifiedHandler): (request: Request) => Promi
             "You are no longer a member of the company this app was connected for. Ask your company's admin, or disconnect the app and connect it again.",
           );
         }
-        const identity: Identity = { userId, orgId, role: parsedRole.data };
+        const parsedTenant = TenantContextSchema.safeParse({
+          orgId,
+          userId,
+          role: parsedRole.data,
+          tier: await tierOf(orgId),
+          requestId: crypto.randomUUID(),
+        });
+        if (!parsedTenant.success) {
+          // IDs we didn't issue (e.g. with a ':' that could spoof a key name).
+          return forbidden("This access token isn't for a Stockroom company. Disconnect the app and connect it again.");
+        }
+        const tenant: TenantContext = parsedTenant.data;
         const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
         return next(req, {
           token,
@@ -77,20 +92,11 @@ export function protectMcp(next: IdentifiedHandler): (request: Request) => Promi
           scopes: claims.data.scope?.split(" ").filter(Boolean) ?? [],
           ...(claims.data.exp ? { expiresAt: claims.data.exp } : {}),
           resource: new URL(MCP_RESOURCE),
-          // The SDK hands authInfo to every tool handler; our identity rides
-          // in `extra`.
-          extra: { identity },
+          // The SDK hands authInfo to every tool, resource and prompt
+          // handler; the tenant rides in `extra`, read with tenantOf(ctx).
+          extra: { tenant },
         });
       },
       { resource: MCP_RESOURCE },
     )(request);
-}
-
-// For tool, resource and prompt handlers: the caller's identity, from the
-// handler's context. Throws if it's missing, which would mean /mcp was
-// reached without protectMcp: a bug, never something to work around.
-export function identityOf(ctx: { http?: { authInfo?: AuthInfo } }): Identity {
-  const parsed = IdentitySchema.safeParse(ctx.http?.authInfo?.extra?.identity);
-  if (!parsed.success) throw new Error("No verified identity on this request.");
-  return parsed.data;
 }

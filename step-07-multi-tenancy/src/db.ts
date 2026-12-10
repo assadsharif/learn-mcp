@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
-import { identityOf } from "./identity";
+import { type HandlerContext, tenantOf } from "./tenant-context";
 import { errorCode, logEvent } from "./log";
 import { inTenantTransaction } from "./tenant";
 
@@ -9,7 +9,7 @@ import { inTenantTransaction } from "./tenant";
 //
 //   forTenant(ctx, async (db, orgId) => ...)
 //
-// It takes the company from the VERIFIED token (identityOf reads what
+// It takes the company from the VERIFIED token (tenantOf reads the tenant
 // protectMcp resolved for this request; never a tool argument), opens a
 // transaction, sets app.tenant_id to that company with set_config(..., $1,
 // true), runs the tool's queries, and commits. Row-level security (migration
@@ -21,10 +21,10 @@ import { inTenantTransaction } from "./tenant";
 // withConnection is NOT exported, so a tool can't run a query outside
 // forTenant: with no company set, it would see nothing anyway.
 export async function forTenant<T>(
-  ctx: Parameters<typeof identityOf>[0],
+  ctx: HandlerContext,
   fn: (db: Client, orgId: string) => Promise<T>,
 ): Promise<T> {
-  const { orgId } = identityOf(ctx);
+  const { orgId } = tenantOf(ctx);
   return withConnection((db) => inTenantTransaction(db, orgId, (tx) => fn(tx, orgId)));
 }
 

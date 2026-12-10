@@ -24,8 +24,8 @@ export const MCP_RESOURCE = `${ORIGIN}/mcp`;
 
 // The company a user acts for. Better Auth's organization plugin offers
 // owner, admin and member; this server uses only admin and member.
-export const ROLES = ["admin", "member"] as const;
-export type Role = (typeof ROLES)[number];
+// Defined in the tenant module, which has no Workers-only imports.
+export { ROLES, type Role } from "./tenant-context";
 
 // The user's first company, or null. Used to pick the company a new session
 // (and so a new connection) acts for. Read straight from D1 because it runs

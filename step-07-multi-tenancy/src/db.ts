@@ -34,6 +34,9 @@ export async function forTenant<T>(
   // The tier in the tenant context and the route were resolved together by
   // protectMcp; if they ever disagree, something is wrong: refuse.
   if (route.tier !== tier) throw new RoutingError("The tenant's tier and database route disagree.");
+  // One line per tool call saying which database this company was sent to,
+  // so the deployed server can be checked in Workers Logs (instruction 8).
+  logEvent({ event: "db_route", orgId, tier: route.tier, binding: route.binding, outcome: "ok" });
   return withConnection(route.binding, (db) => inTenantTransaction(db, orgId, (tx) => fn(tx, orgId)));
 }
 

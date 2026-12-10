@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { forTenant } from "../src/db";
 
@@ -77,6 +77,22 @@ describe("forTenant", () => {
       async (db) => (await db.query<{ db: string; me: string }>("SELECT current_database() AS db, current_user AS me")).rows[0],
     );
     expect(info).toEqual({ db: "step07_dedicated_test", me: "stockroom_app" });
+  });
+
+  it("logs which database each company was sent to: tier and binding name, never a connection string", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await forTenant(ctxFor("org_dbtest_0005", DEDICATED), async () => 1);
+      await forTenant(ctxFor("org_dbtest_0006", SHARED), async () => 1);
+      const routes = log.mock.calls.map((c) => JSON.parse(String(c[0]))).filter((l) => l.event === "db_route");
+      expect(routes.map(({ orgId, tier, binding }) => ({ orgId, tier, binding }))).toEqual([
+        { orgId: "org_dbtest_0005", tier: "dedicated", binding: "HYPERDRIVE_TENANT_ENTERPRISE" },
+        { orgId: "org_dbtest_0006", tier: "shared", binding: "HYPERDRIVE" },
+      ]);
+      expect(log.mock.calls.join("\n")).not.toMatch(/postgres(ql)?:\/\//);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("refuses a route whose tier disagrees with the tenant's", async () => {

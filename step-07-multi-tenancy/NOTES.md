@@ -1,4 +1,4 @@
-Live /mcp URL: not deployed yet (instruction 8)
+Live /mcp URL: https://learn-mcp-step-07.asadsharif.workers.dev/mcp
 
 # Step 07: Multi-tenant Architecture
 
@@ -84,13 +84,6 @@ Live /mcp URL: not deployed yet (instruction 8)
   at the same namespace. Claude removed it, so `SETTINGS_CACHE` is the only
   binding, and the regenerated types confirm it.
 
-## Reflection
-
-**What I learned:** I learned how to build a multi-tenant MCP application using shared and dedicated databases. I gained practical experience with Neon branches, Cloudflare Hyperdrive, database roles, forced Row-Level Security, tenant context, and secure database routing. I also learned how to manage company settings with Cloudflare KV caching, implement membership and invitation tools, and protect company data through tenant isolation.
-
-**What was difficult and how I handled it:** The most difficult part was configuring and verifying the four databases, their credentials, permissions, and Hyperdrive connections without mixing up environments. I also faced challenges with local authentication, company registration, and testing shared versus dedicated database routing. I handled these by following each phase carefully, checking database endpoints and role permissions, running migrations in the correct order, and fixing issues before moving forward.
-
-**What I want to learn next:** I want to learn more about production deployment, monitoring, database performance, backup and recovery strategies, and managing tenant migrations at scale. I also want to gain more experience with production-grade authentication, email verification, and secure enterprise MCP applications.
 ## Instruction 6 (optional): per-company single sign-on (2026-12-10)
 
 ### Who did what
@@ -181,3 +174,92 @@ Live /mcp URL: not deployed yet (instruction 8)
   `src/db.ts` logs it. In Claude's copy, a raw test connection with no
   listener raised two "socket has been closed" errors until a listener was
   added. Likely harmless, but not proven on my machine.
+
+## Instruction 8: deploy and test in Claude (2026-12-10 / 11)
+
+Live: https://learn-mcp-step-07.asadsharif.workers.dev/mcp (final version
+`8fe12bfd`).
+
+### Who did what
+
+- **Claude:**
+  - added a `db_route` log line: one per Neon query, giving the company,
+    the tier and the binding name, never a connection string; with a test
+  - wrote the deploy plan, every command and the test script
+  - fixed the sign-in and consent wording, which still said "notes" (a
+    step 4 leftover, Claude's miss)
+  - gave the slow `migrateEvery` test group 120 s instead of 30 s
+- **Me:**
+  - approved and ran every remote action
+  - ran every test in claude.ai, checked Neon in the SQL Editor, and read
+    Workers Logs and `wrangler tail`
+  - typecheck clean, and the full suite at 530 of 530
+
+### Deploy record (each remote step approved separately)
+
+1. D1 migration `0002_sso_provider.sql` applied remotely, the Worker
+   deployed, and a fresh `BETTER_AUTH_SECRET` piped straight into
+   `wrangler secret put` (never shown).
+2. Company A (`JEkI…`) registered `shared` and seeded on the step-07
+   branch (`ep-empty-lab`).
+3. Company B (`mHxl…`) seeded on the enterprise project
+   (`ep-weathered-dew`), then registered `dedicated` through
+   `HYPERDRIVE_TENANT_ENTERPRISE`. The `tenants` row lives in the shared
+   database.
+4. User B's email marked verified by hand in D1, so B could accept an
+   invitation. It is my own test inbox, and there is no email service yet.
+
+### Results in Claude (claude.ai)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| A new company that isn't registered | Refused on every `/mcp` call (`tenant_lookup … not_registered`), so Claude couldn't connect: fail closed | tail |
+| Which database each company reached | A: `shared` / `HYPERDRIVE`; B: `dedicated` / `HYPERDRIVE_TENANT_ENTERPRISE`, both in one tail | tail screenshot |
+| Same thing, seen from Neon | step-07 `orders` has A and no B; enterprise `orders` has B and no A; `tenants` has A shared and B dedicated | SQL Editor screenshots |
+| List orders as A and as B | Each sees only its own orders | screenshots |
+| The other company's order by number | A can't find BRAVO-7001, and B can't find ALPHA-7001 | screenshots |
+| Change settings as admin | A changed USD to EUR; B stayed USD | screenshots |
+| Change settings as a member | Server refused: `Forbidden (403): only company admins can change company settings` | screenshot |
+| Accept an invitation with an unverified email | Refused | screenshot |
+| A user in two companies on the deployed server | The picker listed both. Picked A (member), then B (admin), then A again: no loop | screenshots |
+
+**ChatGPT:** not tested. Custom MCP connectors aren't available on my
+ChatGPT Free plan, so there is no `chatgpt.png` evidence for this step.
+
+### Mistakes and findings (recorded honestly)
+
+- **Wrong connector answered.** My first "3 most recent orders" as A was
+  answered by an older connector (Asadsharif MCP), which also has
+  `list_orders`. Step 7's logs had no `db_route` line for it, which is
+  how we caught it. After that, only Stockroom step 07 was switched on.
+- **One connector, one identity.** claude.ai keeps one connection per
+  connector per Claude account. A private window only changes who signs
+  in at Connect time. So A and B were tested one after the other by
+  disconnecting and reconnecting.
+- **Consent text said "notes"** (Claude's leftover from step 4). Fixed and
+  redeployed.
+- **I deployed that wording fix before the suite was fully green.** The
+  one failure was the timeout below, and only page text changed.
+- **Flaky test.** "stops at the first database that fails" timed out at
+  30 s twice under a full run on Docker for Windows, but passed alone in
+  2.3 s. Its group now has 120 s. After that: 530 of 530.
+- **The settings change was blocked by claude.ai first.** That "Didn't
+  run" proved nothing about the server. After I allowed the tool, the
+  server returned its own 403.
+- **Tool-design gap:** `list_orders` returns no customer email or product
+  names, so Claude couldn't fill in `create_order` from the tools alone.
+  I had to give it the email and product.
+- **Currency:** the default is USD, but the demo amounts are rupees, and
+  Claude flagged the mismatch. Order dates use the database's UTC date.
+- **Leftover rows:** step-07 still holds orders for three old company IDs
+  from steps 5 and 6 (one is the literal `YOUR_COMPANY_ID`). They aren't
+  in `tenants`, so nobody can reach them. Left in place; deleting them is
+  a later decision.
+- The `db_connection … unknown` lines appear in production too, one per
+  closed connection. Harmless, as found in instruction 7.
+
+## Reflection
+
+1. What I learned: Multi-tenancy, database routing, RLS aur defence in depth.
+2. What was difficult: Neon/Hyperdrive configuration aur A/B identity isolation; logs aur SQL se issues resolve kiye.
+3. What I'll learn next: Production-grade authentication, authorization aur secure MCP architecture.

@@ -19,6 +19,10 @@ export interface LogEvent {
   event: string;
   tool?: string;
   orgId?: string;
+  // Where a company's queries went (db_route): the tier and the binding
+  // NAME, never a connection string.
+  tier?: string;
+  binding?: string;
   outcome: string;
   code?: string;
 }
@@ -30,6 +34,8 @@ export function logEvent(e: LogEvent): void {
     event: e.event,
     ...(e.tool ? { tool: e.tool } : {}),
     ...(e.orgId ? { orgId: e.orgId } : {}),
+    ...(e.tier ? { tier: e.tier } : {}),
+    ...(e.binding ? { binding: e.binding } : {}),
     outcome: e.outcome,
     ...(e.code ? { code: e.code } : {}),
     at: new Date().toISOString(),

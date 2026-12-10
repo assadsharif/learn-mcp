@@ -68,7 +68,7 @@ export function signInPage(): Response {
   return page(
     "Sign in",
     `<h1>Sign in to Stockroom</h1>
-     <p class="muted">An app (such as Claude or ChatGPT) wants to connect to your Stockroom notes.</p>
+     <p class="muted">An app (such as Claude or ChatGPT) wants to connect to your Stockroom company.</p>
      <form id="f">
        <div id="nameRow" hidden><label for="name">Your name</label><input id="name" autocomplete="name"></div>
        <label for="email">Email</label><input id="email" type="email" required autocomplete="email">
@@ -120,7 +120,7 @@ export function consentPage(): Response {
     "Approve access",
     `<h1>Allow this app to use Stockroom?</h1>
      <p>App: <code id="client"></code></p>
-     <p>It will be able to read, create and delete <strong>your</strong> notes in your company, as you.</p>
+     <p>It will be able to read your company's orders and sales, create orders, and, if you're an admin, change company settings and invite or remove members. It acts as <strong>you</strong>, in the company you pick.</p>
      <p class="muted">Requested scopes: <span id="scopes"></span></p>
      <button id="allow">Allow</button> <button id="deny">Deny</button>
      <p class="error" id="err" role="alert"></p>`,

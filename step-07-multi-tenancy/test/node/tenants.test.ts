@@ -67,7 +67,10 @@ describe("stockroom_app and the tenants table", () => {
   });
 });
 
-describe("migrateEvery: every tenant database in one run", () => {
+// These two create and drop real databases. Under a full run on Docker for
+// Windows that can take longer than the default 30 s (it timed out twice that
+// way in instruction 8, and passed alone in 2.3 s), so this group gets 120 s.
+describe("migrateEvery: every tenant database in one run", { timeout: 120_000 }, () => {
   const A = `step07_migall_a_${process.pid}_test`;
   const B = `step07_migall_b_${process.pid}_test`;
   const MISSING = `step07_migall_missing_${process.pid}_test`;

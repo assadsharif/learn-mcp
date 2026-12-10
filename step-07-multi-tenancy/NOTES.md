@@ -257,6 +257,14 @@ ChatGPT Free plan, so there is no `chatgpt.png` evidence for this step.
   a later decision.
 - The `db_connection … unknown` lines appear in production too, one per
   closed connection. Harmless, as found in instruction 7.
+- **Screenshots and wrap-up (Claude and me):** I took the screenshots; Claude
+  stitched `claude.png` from them and I cropped `neon-routing.png` myself.
+  My reflection lines first went into the step's `README.md` by mistake;
+  Claude restored README.md to the committed version with my approval.
+- **Claude's slip:** Claude's `git status` check in my clone left a stale
+  `.git/index.lock`, which blocked my first commit. I deleted the lock in
+  PowerShell and committed again. Claude now reads git without touching
+  the index.
 
 ## Reflection
 

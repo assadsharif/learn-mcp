@@ -1,0 +1,56 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"name": "learn-mcp-step-07",
+	"main": "src/index.ts",
+	// The day this step was created, in UTC. No nodejs_compat flag: Node.js
+	// compatibility is on by default for dates from 2026-08-04.
+	"compatibility_date": "2026-12-10",
+	"observability": {
+		"enabled": true
+	},
+	// One Zod for the whole bundle. Better Auth imports "zod/v4" and our code
+	// (and the MCP SDK) imports "zod"; bundled as two separate modules, their
+	// schema classes don't recognise each other and the Worker crashes at
+	// startup with "ZodLazy is not a constructor". Both names point at the
+	// same Zod 4 package, so we send them to one copy.
+	"alias": {
+		"zod/v4": "zod"
+	},
+	// The public URL of the deployed Worker; Better Auth uses it as the OAuth
+	// issuer and to build the /mcp token audience. .dev.vars overrides it with
+	// http://localhost:8787 for local runs. BETTER_AUTH_SECRET is a secret:
+	// .dev.vars locally, `npx wrangler secret put BETTER_AUTH_SECRET` when deployed.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-07.asadsharif.workers.dev"
+	},
+	// Business data lives in Neon Postgres, reached ONLY through Hyperdrive,
+	// as the least-privilege role stockroom_app, with query caching OFF (a
+	// cache keyed on the SQL text doesn't know which company asked).
+	// Step 07 shares nothing with step 06:
+	//   learn-mcp-step-07-prod  51ff8a123d004954a22fcfadcbd06a76
+	//     -> Neon branch step-07 (br-lucky-poetry, ep-empty-lab, made from step-06). The deployed Worker uses this.
+	// Created by you, because its connection string holds a password:
+	//   npx wrangler hyperdrive create learn-mcp-step-07-prod --caching-disabled --connection-string="<step-07's direct string, user stockroom_app>"
+	// Locally, `wrangler dev` never uses the binding's id: it connects straight
+	// to step-07-dev with the string in .env
+	// (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE).
+	// Never put a localConnectionString here.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "51ff8a123d004954a22fcfadcbd06a76"
+		}
+	],
+	// Better Auth's database: users, sessions, OAuth clients and tokens,
+	// companies and memberships. Auth data only; business data goes to Neon.
+	// Created with: npx wrangler d1 create learn-mcp-step-07-auth
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-07-auth",
+			"database_id": "db76f10a-f6f7-4cf9-886e-d32eef6a56e9",
+			"migrations_dir": "migrations"
+		}
+	]
+}

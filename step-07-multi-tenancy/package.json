@@ -1,0 +1,43 @@
+{
+  "name": "learn-mcp-step-07",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "wrangler types && tsc",
+    "test": "vitest run",
+    "auth:generate": "auth generate --config scripts/auth-schema.config.ts",
+    "auth:migrate:local": "wrangler d1 migrations apply learn-mcp-step-07-auth --local",
+    "auth:migrate:remote": "wrangler d1 migrations apply learn-mcp-step-07-auth --remote",
+    "db:migrate": "node --env-file=.dev.vars.step-07-dev scripts/migrate.ts",
+    "db:status": "node --env-file=.dev.vars.step-07-dev scripts/migrate.ts --status",
+    "db:migrate:step-07": "node --env-file=.dev.vars.step-07 scripts/migrate.ts",
+    "db:check-role": "node --env-file=.dev.vars.step-07-dev scripts/check-role.ts",
+    "db:check-role:step-07": "node --env-file=.dev.vars.step-07 scripts/check-role.ts",
+    "db:seed:mine": "node --env-file=.dev.vars.step-07-dev scripts/seed-my-company.ts",
+    "db:seed:step-07": "node --env-file=.dev.vars.step-07 scripts/seed-my-company.ts",
+    "db:test:up": "docker compose -f docker-compose.test.yml up -d --wait",
+    "db:test:down": "docker compose -f docker-compose.test.yml down"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.30",
+    "@better-auth/mcp": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.35.0",
+    "better-auth": "1.7.30",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.3",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "auth": "1.7.30",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.171.0"
+  }
+}

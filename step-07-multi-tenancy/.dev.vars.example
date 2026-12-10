@@ -1,0 +1,25 @@
+# Copy to .dev.vars (git-ignored) for local runs. Wrangler hands every line of
+# .dev.vars to the Worker as a variable, so it holds ONLY what the Worker
+# needs: no database connection string of any kind.
+BETTER_AUTH_URL=http://localhost:8787
+# At least 32 random bytes, e.g. from: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-me-with-a-long-random-secret
+
+# ---------------------------------------------------------------------------
+# Three more git-ignored files, each with ONE connection string:
+#
+# .env  (the Worker's local database, through the HYPERDRIVE binding)
+#   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:PASSWORD@DIRECT-HOST/neondb?sslmode=require
+#   The step-07-dev branch's DIRECT host (no -pooler), as stockroom_app, so
+#   local runs use the same least-privilege role as production. It must be
+#   in .env or your shell: Wrangler ignores it in .dev.vars (tested with
+#   wrangler 4.171.0; with it only in .dev.vars, `wrangler dev` won't start).
+#
+# .dev.vars.step-07-dev  (migrations, seeds and checks on step-07-dev)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# .dev.vars.step-07  (the same, on the step-07 production branch)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# The owner strings are read only by the npm db:* scripts (node --env-file),
+# never by the Worker.

@@ -1,0 +1,125 @@
+// create_order: the one tool that writes. It runs inside forTenant, so the
+// whole thing is ONE transaction with the company set: the order and every
+// one of its lines go in together, or (on any error) nothing does.
+//
+// What the model supplies, and what it can't:
+//   - the order number, the customer's email, and product NAMES with
+//     quantities. Never an ID: customers and products are looked up by their
+//     natural keys inside the caller's company (org_id = $1, and row-level
+//     security besides), so another company's customer or product simply
+//     isn't found.
+//   - never a price. Each line's unit_price is copied from the product's
+//     list_price at this moment, in SQL, as designed in step 5: the line
+//     keeps the price actually charged even if the list price changes later.
+//
+// Every "no" comes back as a CreateOrderRefusal with a message the model can
+// act on, and nothing written. The messages only repeat what the caller
+// typed, so a customer or product of another company gets exactly the same
+// reply as one that exists nowhere (book lesson 19.10).
+import type { Client } from "pg";
+
+export interface NewOrder {
+  orderNumber: string;
+  orderDate?: string; // 'YYYY-MM-DD'; today (the database's date) when left out
+  customerEmail: string;
+  items: { product: string; quantity: number }[];
+}
+
+export interface CreatedOrder {
+  order_number: string;
+  order_date: string;
+  customer: string;
+  city: string;
+  lines: { product: string; quantity: number; unit_price: number; line_total: number }[];
+  units: number;
+  total: number;
+}
+
+export type CreateOrderResult = { ok: true; order: CreatedOrder } | { ok: false; reason: "customer" | "products" | "duplicate"; message: string };
+
+export async function createOrder(db: Client, orgId: string, input: NewOrder): Promise<CreateOrderResult> {
+  // 1. The customer, by email, in this company only.
+  const customer = (
+    await db.query<{ customer_id: number; name: string; city: string }>(
+      `SELECT customer_id, name, city FROM customers WHERE org_id = $1 AND lower(email) = lower($2)`,
+      [orgId, input.customerEmail],
+    )
+  ).rows[0];
+  if (!customer) {
+    return {
+      ok: false,
+      reason: "customer",
+      message: `No customer with the email ${input.customerEmail}. Nothing was created. Check the email with the user (list_orders with a customer filter shows existing customers' orders), or add the customer first.`,
+    };
+  }
+
+  // 2. Every product, by name (any case), in this company only.
+  const names = input.items.map((i) => i.product);
+  const found = (
+    await db.query<{ product_id: number; name: string; key: string }>(
+      `SELECT product_id, name, lower(name) AS key FROM products WHERE org_id = $1 AND lower(name) = ANY($2::text[])`,
+      [orgId, names.map((n) => n.toLowerCase())],
+    )
+  ).rows;
+  const missing = names.filter((n) => !found.some((p) => p.key === n.toLowerCase()));
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      reason: "products",
+      message: `No product named ${missing.map((n) => `"${n}"`).join(", ")}. Nothing was created. Use the exact product name (get_sales_summary by product lists them) and try again.`,
+    };
+  }
+
+  // 3. The order. ON CONFLICT DO NOTHING: an order number already used in
+  // this company inserts nothing and returns no row, instead of an error
+  // that would abort the transaction. (Another company's numbers don't
+  // matter: the key is (org_id, order_number).) This also makes a retry of
+  // the same call safe: it can't create the order twice.
+  const order = (
+    await db.query<{ order_id: number; order_date: string }>(
+      `INSERT INTO orders (org_id, order_number, order_date, customer_id)
+       VALUES ($1, $2, coalesce($3::date, current_date), $4)
+       ON CONFLICT (org_id, order_number) DO NOTHING
+       RETURNING order_id, to_char(order_date, 'YYYY-MM-DD') AS order_date`,
+      [orgId, input.orderNumber, input.orderDate ?? null, customer.customer_id],
+    )
+  ).rows[0];
+  if (!order) {
+    return {
+      ok: false,
+      reason: "duplicate",
+      message: `Order ${input.orderNumber} already exists, so nothing was created. If this was a retry, the first attempt worked: check it with list_orders. Otherwise choose another order number.`,
+    };
+  }
+
+  // 4. The lines, with today's list price copied into unit_price.
+  const lines = (
+    await db.query<{ product: string; quantity: number; unit_price: number; line_total: number }>(
+      `INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price)
+       SELECT $1, $2, p.product_id, i.quantity, p.list_price
+       FROM jsonb_to_recordset($3::jsonb) AS i(product_id int, quantity int)
+       JOIN products p ON (p.org_id, p.product_id) = ($1, i.product_id)
+       RETURNING (SELECT name FROM products WHERE (org_id, product_id) = ($1, order_items.product_id)) AS product,
+                 quantity, unit_price::float8 AS unit_price, (quantity * unit_price)::float8 AS line_total`,
+      [
+        orgId,
+        order.order_id,
+        JSON.stringify(input.items.map((i) => ({ product_id: found.find((p) => p.key === i.product.toLowerCase())!.product_id, quantity: i.quantity }))),
+      ],
+    )
+  ).rows;
+
+  const total = Math.round(lines.reduce((t, l) => t + l.line_total, 0) * 100) / 100;
+  return {
+    ok: true,
+    order: {
+      order_number: input.orderNumber,
+      order_date: order.order_date,
+      customer: customer.name,
+      city: customer.city,
+      lines,
+      units: lines.reduce((t, l) => t + l.quantity, 0),
+      total,
+    },
+  };
+}

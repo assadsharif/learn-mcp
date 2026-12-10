@@ -74,7 +74,7 @@ What the copied step 6 server does, read from `src/`:
 
 | Place | Store | How it gets the company today | Plan for step 07 |
 |---|---|---|---|
-| Sign-in and connect (`src/auth.ts`) | D1 | The session's active company is the user's **first** membership; it becomes the token's `org_id` claim. Membership re-checked when a token is issued or refreshed | Keep. Add a company picker at connect time for a user in two companies (instructions 5 and 8), so they choose which company the connection speaks for |
+| Sign-in and connect (`src/auth.ts`) | D1 | The session's active company is the user's **first** membership; it becomes the token's `org_id` claim. Membership re-checked when a token is issued or refreshed | Done in instruction 5: a user in two or more companies picks one on `/select-company` (postLogin in `src/auth.ts`, resumed through `/oauth2/continue`, which can't loop). Instruction 8 checks it on the deployed server |
 | Every `/mcp` request (`src/identity.ts`) | D1 | `protectMcp` verifies the token, reads `org_id`, re-reads the role from `member` on every request; refuses with 403 if the membership is gone | Becomes the tenant module: resolves `{ orgId, userId, role, tier }` once per request (tier from the tenants table) and hands it to every handler (instruction 3) |
 | `list_company_members` | D1 | `identityOf(ctx).orgId` | Takes the tenant context; still D1 (auth data) |
 | `describe_schema` | Neon | `forTenant(ctx, ...)` | Through the tenant router; a dedicated company sees its own database's schema |
@@ -115,7 +115,37 @@ What the copied step 6 server does, read from `src/`:
 - **Moving a company between tiers moves no data.** `db:set-tier` only
   changes where the router looks. Copy the company's rows to its new
   database first.
-- Instruction 5 adds the invitation limits (the server sends no email).
+- **Invitations need a verified email, and the server sends no email.**
+  `invite_member` returns a link (`/accept-invitation?id=…`) that the admin
+  sends to the person themselves. The invitation can only be accepted by
+  someone signed in with **that** email address, and only if the address is
+  **verified** (`requireEmailVerificationOnInvitation` in `src/auth.ts`).
+  Without that check, anyone could sign up with someone else's address and
+  take their invitation, because a password sign-up proves nothing about the
+  inbox. But this server has no email service, so a password sign-up is
+  never verified, and **such a person can't accept an invitation yet**.
+  Until Stockroom adds an email service (or single sign-on, instruction 6,
+  whose identity provider vouches for the address), Stockroom support marks
+  a person's address verified by hand, after checking it some other way:
+  `npx wrangler d1 execute learn-mcp-step-07-auth --remote --command "UPDATE user SET emailVerified = 1 WHERE email = 'person@example.com'"`
+  (`--local` instead of `--remote` for `wrangler dev`). Invitations last 7
+  days; an expired or used one is refused.
+- **Settings can be up to about a minute stale in other places.** A save
+  deletes the cached copy (`org:<orgId>:settings` in Workers KV), but KV is
+  eventually consistent, so another Cloudflare location may serve its old
+  copy for up to about 60 seconds. Every copy also expires after 5 minutes.
+  Neon always holds the saved values.
+- **A connection speaks for one company for its whole life.** To work in
+  another company, the user disconnects and connects again, and picks it on
+  `/select-company` (shown only to someone in more than one company).
+  `list_my_companies` says so; no tool switches company.
+- **Removing someone takes effect on their next request, not before.** Their
+  access token stays valid until it expires, but `/mcp` re-reads membership
+  on every request and refuses them with 403.
+- **The organization plugin's own endpoints** (`/api/auth/organization/*`)
+  stay reachable by a signed-in browser session and apply the plugin's own
+  role checks. The connector's tools don't use them (they write through the
+  adapter and check the role themselves). Review them in step 16.
 
 ## Cross-tenant test results
 

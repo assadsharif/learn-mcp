@@ -13,6 +13,7 @@
 // none of alice's names. And each must show the caller's OWN data, so a tool
 // whose query ran outside forTenant (no company set: row-level security
 // hides everything) fails here too, instead of passing with empty answers.
+import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { seedCompany } from "../scripts/seed.ts";
 import { COMPARISONS, QUESTIONS, SUMMARY_BY } from "../src/sales";
@@ -28,9 +29,14 @@ const COVERED_TOOLS = [
   "compare_designs",
   "create_order",
   "describe_schema",
+  "get_company_settings",
   "get_sales_summary",
+  "invite_member",
   "list_company_members",
+  "list_my_companies",
   "list_orders",
+  "remove_member",
+  "update_company_settings",
 ];
 
 const BRAVO_MARKERS = ["Marker", "BRAVO-MARK", "markerabad", "bravo.marker@"];
@@ -240,6 +246,8 @@ describe.each([
     ["get_sales_summary", () => ({ by: "product", limit: 50 })],
     ["describe_schema", () => ({})],
     ["list_company_members", () => ({})],
+    ["list_my_companies", () => ({})],
+    ["get_company_settings", () => ({})],
   ];
 
   // Not "BRAVO-MARK": an earlier test in this file has alice create her OWN
@@ -247,6 +255,32 @@ describe.each([
   // that text in alice's list is hers. Bob's names, city and email still are
   // markers no alice answer may contain.
   const theirNames = () => theirs.filter((m) => m !== "BRAVO-MARK");
+
+  it("update_company_settings ignores another company's IDs: only the caller's settings change", async () => {
+    // alice saves PKR; bob never saves, so his stay the default USD. (The
+    // read calls above and below check each sees only their own.)
+    if (who !== "alice") return;
+    const reply = await callTool(caller().accessToken, "update_company_settings", { currency: "PKR", ...spoof() });
+    expect(reply.result?.isError, JSON.stringify(reply)).toBeFalsy();
+    const otherSettings = await callTool(other().accessToken, "get_company_settings", {});
+    expect((otherSettings.result?.structuredContent?.settings as { currency: string }).currency).toBe("USD");
+  });
+
+  it("invite_member ignores another company's IDs: the invitation is for the caller's company", async () => {
+    const email = `spoof-invite-${who}@example.test`;
+    const reply = await callTool(caller().accessToken, "invite_member", { email, ...spoof() });
+    expect(reply.result?.isError, JSON.stringify(reply)).toBeFalsy();
+    const row = await env.AUTH_DB.prepare(`SELECT "organizationId" FROM "invitation" WHERE "email" = ?`).bind(email).first();
+    expect(row).toEqual({ organizationId: caller().orgId });
+  });
+
+  it("remove_member ignores another company's IDs: it can't reach the other company's people", async () => {
+    const theirEmail = who === "alice" ? "bob.matrix@example.test" : "alice.matrix@example.test";
+    const reply = await callTool(caller().accessToken, "remove_member", { email: theirEmail, ...spoof() });
+    expect(reply.result?.structuredContent).toEqual({ removed: false, email: theirEmail });
+    const stillThere = await callTool(other().accessToken, "list_company_members", {});
+    expect(JSON.stringify(stillThere.result?.structuredContent)).toContain(theirEmail);
+  });
 
   it.each(readCalls)("%s ignores another company's IDs", async (tool, args) => {
     const reply = await callTool(caller().accessToken, tool, { ...args(), ...spoof() });
@@ -256,6 +290,14 @@ describe.each([
     if (tool === "list_company_members") {
       const emails = ((reply.result?.structuredContent?.members ?? []) as { email: string }[]).map((m) => m.email);
       expect(emails).toEqual([who === "alice" ? "alice.matrix@example.test" : "bob.matrix@example.test"]);
+    } else if (tool === "list_my_companies") {
+      // Only the caller's own company, which is the current one.
+      const companies = (reply.result?.structuredContent?.companies ?? []) as { current: boolean }[];
+      expect(companies.map((c) => c.current)).toEqual([true]);
+    } else if (tool === "get_company_settings") {
+      // The caller's own settings (set below), never the other company's.
+      const currency = (reply.result?.structuredContent?.settings as { currency: string }).currency;
+      expect(currency).toBe(who === "alice" ? "PKR" : "USD");
     } else if (tool !== "describe_schema") {
       expect(hasAny(reply.result, mine).length, `${tool} shows the caller's own data`).toBeGreaterThan(0);
     }

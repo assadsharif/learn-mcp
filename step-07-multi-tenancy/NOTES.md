@@ -47,3 +47,47 @@ Live /mcp URL: not deployed yet (instruction 8)
   full URL `http://localhost:8787/sign-in` fixed it.
 - **`hyperdrive get` failed** because I gave it the name instead of the id.
   `wrangler hyperdrive list` confirmed both configs.
+
+## Instruction 5: company settings, invitations and removal (2026-12-10)
+
+### Who did what
+
+- **Claude:** wrote migration `007_company_settings.sql` (forced RLS, with no
+  DELETE for the app role), `src/settings.ts` and `src/company.ts`, and the
+  five tools `list_my_companies`, `get_company_settings`,
+  `update_company_settings`, `invite_member` and `remove_member`. The three
+  write tools are admin-only and return a 403-style error to members. Settings
+  are cached in Workers KV under `tenantKey(ctx, "settings")`, and the key is
+  deleted on update. Claude also wrote the company picker (`/select-company`),
+  the invitation page (`/accept-invitation`, for a signed-in user with a
+  verified, matching email), the TENANCY.md known limits (no email is sent;
+  settings can be stale for about a minute), the tests
+  (`test/company.test.ts`, `test/node/settings.test.ts` and updates to the
+  matrix, query-check and role-report checks) and the `SETTINGS_CACHE`
+  binding in `wrangler.jsonc`.
+- **Me:** created the KV namespace `learn-mcp-step-07-settings`, then ran the
+  migration status checks and applied 007. Each step had its own approval:
+  first both dev databases, then step-07 and enterprise prod. I ran the role
+  checks on all four databases (PASS on all) and the tests and typecheck.
+
+### Mix-ups (recorded honestly)
+
+- **First test run: 11 of 439 failed.** Claude passed the tool handler's
+  context to `tenantKey` instead of the tenant context (`tenantOf(ctx)`).
+  The key builder rejected it, so every settings call failed with "The sales
+  database didn't answer". The member-role tests failed after it, because one
+  test promoted a member and never set them back. Claude fixed it in two
+  places. On the rerun, both affected files passed (99 of 99), giving 439 of
+  439, and the typecheck was clean.
+- **Wrangler added a duplicate KV binding.** `kv namespace create` wrote a
+  second binding (`learn_mcp_step_07_settings`) to `wrangler.jsonc`, pointing
+  at the same namespace. Claude removed it, so `SETTINGS_CACHE` is the only
+  binding, and the regenerated types confirm it.
+
+## Reflection
+
+**What I learned:** I learned how to build a multi-tenant MCP application using shared and dedicated databases. I gained practical experience with Neon branches, Cloudflare Hyperdrive, database roles, forced Row-Level Security, tenant context, and secure database routing. I also learned how to manage company settings with Cloudflare KV caching, implement membership and invitation tools, and protect company data through tenant isolation.
+
+**What was difficult and how I handled it:** The most difficult part was configuring and verifying the four databases, their credentials, permissions, and Hyperdrive connections without mixing up environments. I also faced challenges with local authentication, company registration, and testing shared versus dedicated database routing. I handled these by following each phase carefully, checking database endpoints and role permissions, running migrations in the correct order, and fixing issues before moving forward.
+
+**What I want to learn next:** I want to learn more about production deployment, monitoring, database performance, backup and recovery strategies, and managing tenant migrations at scale. I also want to gain more experience with production-grade authentication, email verification, and secure enterprise MCP applications.

@@ -2,14 +2,16 @@ import { createMcpHandler } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { getAuth } from "./auth";
+import { ROLES, getAuth } from "./auth";
 import { protectMcp } from "./identity";
 import { type HandlerContext, tenantOf } from "./tenant-context";
 import { MemberSchema, listMembers } from "./members";
+import { MyCompanySchema, getCompanySettings, inviteMember, listMyCompanies, removeMember, updateCompanySettings } from "./company";
+import { type Settings, SettingsSchema } from "./settings";
 import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { createOrder } from "./orders";
-import { consentPage, noCompanyPage, signInPage } from "./pages";
+import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage } from "./pages";
 import {
   COMPARISON_ABOUT,
   COMPARISONS,
@@ -124,6 +126,204 @@ function createServer(): McpServer {
         content: [{ type: "text", text }],
         structuredContent: nextOffset !== undefined ? { members, nextOffset } : { members },
       };
+    },
+  );
+
+  // --- Company tools (step 07, instruction 5) ---------------------------------
+  // The company and the caller come only from the tenant context. The admin
+  // tools check the role THIS request read from the membership table, so a
+  // demoted admin is refused on their very next call.
+
+  // Annotations for the three tools that change something:
+  //   update_company_settings  overwrites values (destructive), and saving the
+  //                            same values again changes nothing (idempotent)
+  //   invite_member            only adds a pending invitation (not
+  //                            destructive); asking twice returns the same one
+  //   remove_member            takes someone's access away (destructive);
+  //                            removing them again changes nothing
+  // None reaches outside Stockroom's own databases (no email is sent).
+  const OVERWRITES = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+  const ADDS = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+  const adminOnly = (action: string) =>
+    toolError(
+      `Forbidden (403): only company admins can ${action}, and you are a member. Nothing was changed. Tell the user to ask one of their company's admins.`,
+    );
+
+  server.registerTool(
+    "list_my_companies",
+    {
+      title: "List my companies",
+      description:
+        "List the companies the user belongs to, with their role in each, and which one this connection works in. A connection works in ONE company, chosen when the app was connected; no tool can switch it. If the user wants to work in another company, tell them to disconnect Stockroom in this app and connect it again, then pick that company.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ companies: z.array(MyCompanySchema) }),
+      annotations: READ_ONLY,
+    },
+    async (_args, ctx) => {
+      let companies;
+      try {
+        companies = await listMyCompanies(ctx);
+      } catch (err) {
+        logEvent({ event: "tool_failed", tool: "list_my_companies", orgId: tenantOf(ctx).orgId, outcome: "d1_error", code: errorCode(err) });
+        return toolError("Your companies couldn't be read. Nothing was changed. Wait a moment and try again.");
+      }
+      const lines = companies.map((c) => `- ${c.name} (${c.role})${c.current ? ", the company this connection works in" : ""}`);
+      const text =
+        `You belong to ${companies.length} compan${companies.length === 1 ? "y" : "ies"}:\n${lines.join("\n")}` +
+        (companies.length > 1
+          ? "\nTo work in another company, disconnect Stockroom in this app and connect it again, then pick that company."
+          : "");
+      return { content: [{ type: "text", text }], structuredContent: { companies } };
+    },
+  );
+
+  const SettingsOutput = z.object({ settings: SettingsSchema, source: z.enum(["cache", "database"]) });
+  const settingsText = (s: Settings) =>
+    `Currency: ${s.currency}. Fiscal year starts in month ${s.fiscalYearStartMonth}. Sales threshold: ${s.salesThreshold} ${s.currency}.` +
+    (s.updatedAt ? ` Last changed ${s.updatedAt.slice(0, 10)}.` : " These are the defaults; no admin has changed them yet.");
+
+  server.registerTool(
+    "get_company_settings",
+    {
+      title: "Get company settings",
+      description:
+        "Get the user's company settings: the currency its amounts are in (an ISO code such as USD or PKR), the month its fiscal year starts (1 = January to 12 = December), and its sales threshold (an order amount, in that currency, the company wants to notice). Any member may read them. Use it before reporting amounts or fiscal-year figures.",
+      inputSchema: z.object({}),
+      outputSchema: SettingsOutput,
+      annotations: READ_ONLY,
+    },
+    async (_args, ctx) => {
+      let read;
+      try {
+        read = await getCompanySettings(ctx);
+      } catch (err) {
+        return dbError("get_company_settings", ctx, err);
+      }
+      return { content: [{ type: "text", text: settingsText(read.settings) }], structuredContent: read };
+    },
+  );
+
+  server.registerTool(
+    "update_company_settings",
+    {
+      title: "Update company settings",
+      description:
+        "Change one or more of the user's company settings: currency, fiscal year start month, sales threshold. Only company admins may do this; for a member it returns a 403 error and changes nothing. Give only the fields to change; the rest keep their values. Only call it when the user has asked for this change.",
+      inputSchema: z
+        .object({
+          currency: z
+            .string()
+            .trim()
+            .toUpperCase()
+            .regex(/^[A-Z]{3}$/, { error: "must be a 3-letter ISO currency code, for example USD or PKR" })
+            .optional()
+            .describe("The new currency, as a 3-letter ISO code such as USD or PKR."),
+          fiscal_year_start_month: z
+            .number()
+            .int()
+            .min(1)
+            .max(12)
+            .optional()
+            .describe("The month the fiscal year starts, 1 (January) to 12 (December). Pakistan's fiscal year starts in July (7)."),
+          sales_threshold: z
+            .number()
+            .min(0)
+            .max(1_000_000_000)
+            .optional()
+            .describe("The order amount, in the company's currency, the company wants to notice. 0 to 1,000,000,000; saved to 2 decimals."),
+        })
+        .refine((v) => v.currency !== undefined || v.fiscal_year_start_month !== undefined || v.sales_threshold !== undefined, {
+          error: "Give at least one setting to change: currency, fiscal_year_start_month or sales_threshold.",
+        }),
+      outputSchema: z.object({ settings: SettingsSchema, cacheCleared: z.boolean() }),
+      annotations: OVERWRITES,
+    },
+    async ({ currency, fiscal_year_start_month, sales_threshold }, ctx) => {
+      if (tenantOf(ctx).role !== "admin") return adminOnly("change company settings");
+      let result;
+      try {
+        result = await updateCompanySettings(ctx, {
+          ...(currency !== undefined ? { currency } : {}),
+          ...(fiscal_year_start_month !== undefined ? { fiscalYearStartMonth: fiscal_year_start_month } : {}),
+          ...(sales_threshold !== undefined ? { salesThreshold: sales_threshold } : {}),
+        });
+      } catch (err) {
+        return dbError("update_company_settings", ctx, err);
+      }
+      const text =
+        `Saved. ${settingsText(result.settings)}` +
+        (result.cacheCleared ? "" : " Other places may show the old settings for up to 5 minutes.");
+      return { content: [{ type: "text", text }], structuredContent: result };
+    },
+  );
+
+  server.registerTool(
+    "invite_member",
+    {
+      title: "Invite someone to the company",
+      description:
+        "Invite a person to the user's company by email, as a member or an admin. Only company admins may do this; for a member it returns a 403 error. Stockroom sends NO email: give the admin the acceptUrl from the result to send to the person themselves. The person opens it, signs in with that same email (which must be verified), and accepts. Inviting the same email again returns the same invitation.",
+      inputSchema: z.object({
+        email: z.email({ error: "must be the person's email address, for example sara@example.com" }).max(200).describe("The person's email address."),
+        role: z.enum(ROLES).default("member").describe("Their role in the company: member (default) or admin."),
+      }),
+      outputSchema: z.object({
+        invitation: z.object({
+          email: z.string(),
+          role: z.enum(ROLES),
+          expiresAt: z.iso.datetime(),
+          acceptUrl: z.string(),
+          alreadyInvited: z.boolean(),
+        }),
+      }),
+      annotations: ADDS,
+    },
+    async ({ email, role }, ctx) => {
+      if (tenantOf(ctx).role !== "admin") return adminOnly("invite people");
+      let result;
+      try {
+        result = await inviteMember(ctx, email, role);
+      } catch (err) {
+        logEvent({ event: "tool_failed", tool: "invite_member", orgId: tenantOf(ctx).orgId, outcome: "d1_error", code: errorCode(err) });
+        return toolError("The invitation couldn't be saved. Nothing was changed. Wait a moment and try again.");
+      }
+      if (!result.ok) return toolError(result.message);
+      const i = result.invitation;
+      const text =
+        `${i.alreadyInvited ? "Already invited" : "Invited"} ${i.email} as ${i.role}, until ${i.expiresAt.slice(0, 10)}. ` +
+        `Stockroom sends no email: send them this link yourself: ${i.acceptUrl}\n` +
+        "They must sign in with that email address, and it must be verified, before they can accept.";
+      return { content: [{ type: "text", text }], structuredContent: { invitation: i } };
+    },
+  );
+
+  server.registerTool(
+    "remove_member",
+    {
+      title: "Remove someone from the company",
+      description:
+        "Remove a person from the user's company by email. They lose access to this company on their very next request. Only company admins may do this; for a member it returns a 403 error. An admin can't remove themselves. Only call it when the user has asked to remove this person and confirmed it.",
+      inputSchema: z.object({
+        email: z.email({ error: "must be the person's email address, for example sara@example.com" }).max(200).describe("The email address of the person to remove."),
+      }),
+      outputSchema: z.object({ removed: z.boolean(), email: z.string() }),
+      annotations: OVERWRITES,
+    },
+    async ({ email }, ctx) => {
+      if (tenantOf(ctx).role !== "admin") return adminOnly("remove people");
+      let result;
+      try {
+        result = await removeMember(ctx, email);
+      } catch (err) {
+        logEvent({ event: "tool_failed", tool: "remove_member", orgId: tenantOf(ctx).orgId, outcome: "d1_error", code: errorCode(err) });
+        return toolError("The member couldn't be removed. Nothing was changed. Wait a moment and try again.");
+      }
+      if (!result.ok) return toolError(result.message);
+      const text = result.removed
+        ? `Removed ${result.email} from the company. Their next request will be refused.`
+        : `${result.email} isn't a member of this company. Nothing was changed.`;
+      return { content: [{ type: "text", text }], structuredContent: { removed: result.removed, email: result.email } };
     },
   );
 
@@ -476,11 +676,13 @@ export default {
       return getAuth().handler(request);
     }
 
-    // The pages a person sees while connecting an app.
+    // The pages a person sees while connecting an app, and the one an
+    // invitation link opens.
     if (request.method === "GET") {
       if (pathname === "/sign-in") return signInPage();
       if (pathname === "/consent") return consentPage();
-      if (pathname === "/no-company") return noCompanyPage();
+      if (pathname === "/select-company") return selectCompanyPage();
+      if (pathname === "/accept-invitation") return acceptInvitationPage();
     }
 
     // /mcp needs a valid access token for this server. protectMcp verifies

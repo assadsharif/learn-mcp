@@ -22,6 +22,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedCompany } from "../../scripts/seed.ts";
 import { COMPARISONS, QUESTIONS, SUMMARY_BY, answerQuestion, compareDesigns, listOrders, salesSummary } from "../../src/sales.ts";
 import { createOrder } from "../../src/orders.ts";
+import { readSettings, writeSettings } from "../../src/settings.ts";
 import { inTenantTransaction, setTenant } from "../../src/tenant.ts";
 import { appUrl, bypassUrl, ownerUrl } from "../test-db.ts";
 import { connect, freshMigratedDb } from "./fresh-db.ts";
@@ -41,6 +42,16 @@ beforeAll(async () => {
     // something extra to pick up (the demo company is a third).
     await seedCompany(owner, ALPHA);
     await seedCompany(owner, BRAVO);
+    // Both companies have saved settings (step 07), so a settings query
+    // without its own company filter has another row to pick up.
+    for (const [org, currency] of [[ALPHA, "PKR"], [BRAVO, "EUR"]] as const) {
+      await inTenantTransaction(owner, org, () =>
+        owner.query(
+          "INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, $2, 7, 5000, 'qcheck')",
+          [org, currency],
+        ),
+      );
+    }
   } finally {
     await owner.end();
   }
@@ -128,6 +139,29 @@ describe("the query check", () => {
     });
     expect(normal.ok).toBe(true);
     expect(noSafetyNet).toEqual(normal);
+  });
+
+  it("get_company_settings reads the caller's company itself", async () => {
+    const { normal, noSafetyNet } = await bothWays((db) => readSettings(db, ALPHA));
+    expect(normal.currency).toBe("PKR");
+    expect(noSafetyNet).toEqual(normal);
+  });
+
+  it("update_company_settings writes only the caller's company itself", async () => {
+    // Run without the safety net (superuser, no company set) and rolled back:
+    // only ALPHA's row may change.
+    await superuser.query("BEGIN");
+    try {
+      const saved = await writeSettings(superuser, ALPHA, "qcheck-user", { currency: "USD" });
+      expect(saved.currency).toBe("USD");
+      const { rows } = await superuser.query("SELECT org_id, currency FROM company_settings WHERE org_id IN ($1, $2) ORDER BY org_id", [ALPHA, BRAVO]);
+      expect(rows).toEqual([
+        { org_id: ALPHA, currency: "USD" },
+        { org_id: BRAVO, currency: "EUR" },
+      ]);
+    } finally {
+      await superuser.query("ROLLBACK");
+    }
   });
 
   it.each(COMPARISONS)("compare_designs %s filters by company itself", async (comparison) => {

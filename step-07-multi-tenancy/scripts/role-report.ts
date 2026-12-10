@@ -12,9 +12,10 @@ import type { Client } from "pg";
 export const CONNECTOR = "stockroom_app";
 
 // Every table that holds company rows: row-level security must be ENABLED and
-// FORCED on each, with only the tenant_isolation policy (migrations 005 and 006).
+// FORCED on each, with only the tenant_isolation policy (migrations 005 to 007).
 export const TENANT_TABLES = [
   "public.categories",
+  "public.company_settings",
   "public.customers",
   "public.order_items",
   "public.orders",
@@ -35,9 +36,12 @@ export interface TableSecurity {
   policies: { name: string; command: string; roles: string[]; permissive: boolean; using: string | null; check: string | null }[];
 }
 
-// Exactly what migrations 004 and 006 grant. Anything else is a finding.
+// Exactly what migrations 004, 006 and 007 grant. Anything else is a finding.
 export const EXPECTED_TABLE_PRIVILEGES = [
   "public.categories: SELECT",
+  "public.company_settings: INSERT",
+  "public.company_settings: SELECT",
+  "public.company_settings: UPDATE",
   "public.customers: SELECT",
   "public.order_items: INSERT",
   "public.order_items: SELECT",
@@ -160,7 +164,7 @@ export async function roleReport(db: Client): Promise<RoleReport> {
     : [];
 
   // Every table with an org_id column, so a NEW company table without
-  // row-level security is found too, not only the nine we know about.
+  // row-level security is found too, not only the ten we know about.
   const security = await db.query<{
     tbl: string; enabled: boolean; forced: boolean;
     name: string | null; command: string | null; roles: string[] | null; permissive: boolean | null;

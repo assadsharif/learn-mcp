@@ -16,7 +16,7 @@ import { hashPassword, verifyPassword } from "./password";
 
 // The URL this server is reached at, e.g. http://localhost:8787 locally or
 // https://learn-mcp-step-07.<you>.workers.dev when deployed.
-const ORIGIN = env.BETTER_AUTH_URL.replace(/\/$/, "");
+export const ORIGIN = env.BETTER_AUTH_URL.replace(/\/$/, "");
 
 // The MCP endpoint's canonical URL. Every access token is issued FOR this
 // URL (its audience), and /mcp refuses tokens issued for anything else.
@@ -61,6 +61,15 @@ async function createPersonalCompany(userId: string): Promise<string | null> {
     if (existing) return existing;
     throw err;
   }
+}
+
+// How many companies the user belongs to: with more than one, connecting
+// stops at /select-company so they choose which one the connection speaks for.
+async function companyCount(userId: string): Promise<number> {
+  const row = await env.AUTH_DB.prepare(`SELECT count(*) AS n FROM "member" WHERE "userId" = ?`)
+    .bind(userId)
+    .first<{ n: number }>();
+  return Number(row?.n ?? 0);
 }
 
 async function isMember(userId: string, orgId: string): Promise<boolean> {
@@ -121,7 +130,18 @@ const createAuth = () => betterAuth({
 
   plugins: [
     // Companies (tenants) and roles. The creator of a company is its admin.
-    organization({ creatorRole: "admin" }),
+    // Invitations (step 07): written by invite_member (src/company.ts) and
+    // accepted on /accept-invitation through this plugin's own endpoint,
+    // which checks that the signed-in user's email is the invited one, that
+    // the invitation is pending and unexpired, and (the option below) that
+    // the email is VERIFIED. This server sends no email, so without that
+    // check anyone could sign up with someone else's address and take their
+    // invitation (TENANCY.md, known limits).
+    organization({
+      creatorRole: "admin",
+      requireEmailVerificationOnInvitation: true,
+      invitationExpiresIn: 7 * 24 * 60 * 60,
+    }),
 
     // Signs access tokens as JWTs and publishes the public keys (JWKS), so
     // /mcp can check a token's signature, issuer, audience and expiry.
@@ -142,12 +162,25 @@ const createAuth = () => betterAuth({
       // anything until a signed-in person approves it on the consent page.
       allowDynamicClientRegistration: true,
       allowUnauthenticatedClientRegistration: true,
-      // After sign-in, choose the company the connection acts for.
+      // After sign-in, choose the company the connection acts for (step 07).
+      // /select-company lists the user's companies; picking one makes it the
+      // session's active company (the organization plugin's set-active, which
+      // checks membership), then the page resumes the flow through
+      // /oauth2/continue, which runs shouldRedirect again with
+      // isContinuation: true.
       postLogin: {
-        page: "/no-company",
-        // Only redirect when there's no company to pick; with a personal
-        // company created at sign-up, this should never happen.
-        shouldRedirect: ({ session }) => !session.activeOrganizationId,
+        page: "/select-company",
+        shouldRedirect: async ({ session, user, isContinuation }) => {
+          const active = session.activeOrganizationId;
+          const hasActive = typeof active === "string" && active !== "" && (await isMember(user.id, active));
+          // Coming back from the picker: go on if the session now holds a
+          // company the user belongs to. Never ask again just because they
+          // have several, or the picker would loop.
+          if (isContinuation) return !hasActive;
+          if (!hasActive) return true;
+          // One company: nothing to choose. Several: let them choose.
+          return (await companyCount(user.id)) > 1;
+        },
         // The company becomes the grant's reference ID (and the token's
         // org_id claim below). We fail rather than issue a token with none.
         consentReferenceId: ({ session }) => {

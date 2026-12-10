@@ -79,22 +79,49 @@ export async function registerTenant(orgId: string, tier: "shared" | "dedicated"
   await withOwnerDb((db) => setTier(db, orgId, tier, binding));
 }
 
-// Signs up a new user (which also creates their personal company) and
-// connects a client for them. Returns the access token for /mcp. Their
-// company is registered as a shared-tier tenant unless `registerCompany` is
-// false.
-export async function connectNewUser(email: string, resource = MCP_URL, { registerCompany = true } = {}): Promise<Connected> {
+// Signs up a new user, which also creates their personal company (the
+// session hook in src/auth.ts). Returns their session cookie and user ID.
+export async function signUp(email: string): Promise<{ cookie: string; userId: string }> {
   const password = "correct-horse-battery-staple";
-
-  const signUp = await call("/api/auth/sign-up/email", {
+  const response = await call("/api/auth/sign-up/email", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name: email.split("@")[0], email, password }),
   });
-  if (!signUp.ok) await fail("sign-up", signUp);
-  const cookie = cookiesFrom(signUp);
-  const userId = ((await signUp.json()) as { user: { id: string } }).user.id;
+  if (!response.ok) await fail("sign-up", response);
+  const userId = ((await response.json()) as { user: { id: string } }).user.id;
+  return { cookie: cookiesFrom(response), userId };
+}
 
+// Signs in an existing user (made by signUp) and returns a FRESH session
+// cookie. A new session starts on the user's first company (src/auth.ts).
+export async function signIn(email: string): Promise<string> {
+  const response = await call("/api/auth/sign-in/email", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password: "correct-horse-battery-staple" }),
+  });
+  if (!response.ok) await fail("sign-in", response);
+  return cookiesFrom(response);
+}
+
+// A POST to the server as a signed-in browser would make it (our own Origin,
+// the session cookie). Used for the organization plugin's endpoints.
+export function postAs(cookie: string, path: string, body: unknown): Promise<Response> {
+  return call(path, { method: "POST", cookie, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+}
+
+export type ConnectOptions = {
+  resource?: string;
+  // For a user in several companies: the company to pick on /select-company.
+  // Leave out for a user with one company (connecting must then go straight
+  // to /consent).
+  pickCompany?: string;
+};
+
+// Connects a client for a signed-in user (their session cookie), walking the
+// same steps Claude and ChatGPT do, and returns the access token's details.
+export async function connect(cookie: string, userId: string, { resource = MCP_URL, pickCompany }: ConnectOptions = {}): Promise<Connected> {
   const register = await call("/api/auth/oauth2/register", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -124,9 +151,21 @@ export async function connectNewUser(email: string, resource = MCP_URL, { regist
     resource,
   });
   const authorize = await call(`/api/auth/oauth2/authorize?${authorizeQuery}`, { cookie });
-  const toConsent = authorize.headers.get("location");
-  if (!toConsent?.includes("/consent")) await fail("authorize (expected a redirect to /consent)", authorize);
-  const oauthQuery = new URL(toConsent!, ORIGIN).search.slice(1);
+  let next = authorize.headers.get("location");
+
+  if (pickCompany) {
+    // Step 07: a user in several companies is sent to the picker first.
+    if (!next?.includes("/select-company")) await fail("authorize (expected a redirect to /select-company)", authorize);
+    const pickerQuery = new URL(next!, ORIGIN).search.slice(1);
+    const chosen = await postAs(cookie, "/api/auth/organization/set-active", { organizationId: pickCompany });
+    if (!chosen.ok) await fail("choosing the company", chosen);
+    const resumed = await postAs(cookie, "/api/auth/oauth2/continue", { postLogin: true, oauth_query: pickerQuery });
+    next = resumed.headers.get("location") ?? (resumed.ok ? ((await resumed.json()) as { url?: string }).url ?? null : null);
+    if (!next) await fail("continue after choosing the company", resumed);
+  }
+
+  if (!next?.includes("/consent")) await fail("authorize (expected a redirect to /consent)", authorize);
+  const oauthQuery = new URL(next!, ORIGIN).search.slice(1);
 
   const consent = await call("/api/auth/oauth2/consent", {
     method: "POST",
@@ -155,6 +194,16 @@ export async function connectNewUser(email: string, resource = MCP_URL, { regist
   if (!tokenResponse.ok) await fail("token exchange", tokenResponse);
   const { access_token } = (await tokenResponse.json()) as { access_token: string };
   const orgId = String(claimsOf(access_token).org_id);
-  if (registerCompany) await registerTenant(orgId);
   return { accessToken: access_token, userId, orgId, cookie };
+}
+
+// Signs up a new user (which also creates their personal company) and
+// connects a client for them. Returns the access token for /mcp. Their
+// company is registered as a shared-tier tenant unless `registerCompany` is
+// false.
+export async function connectNewUser(email: string, resource = MCP_URL, { registerCompany = true } = {}): Promise<Connected> {
+  const { cookie, userId } = await signUp(email);
+  const connected = await connect(cookie, userId, { resource });
+  if (registerCompany) await registerTenant(connected.orgId);
+  return connected;
 }

@@ -1,6 +1,10 @@
-// The two pages a person sees while connecting Claude or ChatGPT:
-//   /sign-in  sign in or create an account (email and password)
-//   /consent  approve or deny the app's access
+// The pages a person sees while connecting Claude or ChatGPT:
+//   /sign-in         sign in or create an account (email and password)
+//   /select-company  pick the company the connection speaks for (step 07),
+//                    shown only to someone in more than one company
+//   /consent         approve or deny the app's access
+// and one they open from a link an admin sends them:
+//   /accept-invitation  join a company (step 07)
 //
 // Better Auth redirects here with a SIGNED query string (oauth_query). The
 // page sends that query back with the form, so Better Auth can carry on the
@@ -113,13 +117,135 @@ export function consentPage(): Response {
   );
 }
 
-// Shown only if a signed-in user somehow has no company (every sign-up
-// creates one, so this means something went wrong).
-export function noCompanyPage(): Response {
+// Shown after sign-in to a user in more than one company (postLogin in
+// src/auth.ts). The token this connection gets will speak for the company
+// picked here, for its whole life: to work in another company later, the
+// user disconnects and connects again. Also says so if the user has no
+// company at all (every sign-up creates one, so that means something broke).
+export function selectCompanyPage(): Response {
   return page(
-    "No company",
-    `<h1>No company found</h1>
-     <p>Your account isn't a member of any company, so it can't be connected yet. Ask your company's admin to add you, then try connecting again.</p>`,
-    "",
+    "Choose a company",
+    `<h1>Which company should this app work in?</h1>
+     <p class="muted">The app will act in the company you pick, and only there. To use another company later, disconnect the app and connect it again.</p>
+     <ul id="list"></ul>
+     <p id="none" hidden>Your account isn't a member of any company, so it can't be connected yet. Ask your company's admin to invite you, then try connecting again.</p>
+     <p class="error" id="err" role="alert"></p>`,
+    `${POST_AND_FOLLOW}
+     const $ = (id) => document.getElementById(id);
+     (async () => {
+       const res = await fetch("/api/auth/organization/list", { credentials: "same-origin" });
+       const companies = res.ok ? await res.json().catch(() => []) : [];
+       if (!Array.isArray(companies) || companies.length === 0) { $("none").hidden = false; return; }
+       for (const company of companies) {
+         const button = document.createElement("button");
+         button.type = "button";
+         button.textContent = company.name;
+         button.onclick = async () => {
+           $("err").textContent = "";
+           // The organization plugin checks that the user is a member.
+           const chosen = await fetch("/api/auth/organization/set-active", {
+             method: "POST",
+             headers: { "content-type": "application/json" },
+             credentials: "same-origin",
+             body: JSON.stringify({ organizationId: company.id }),
+           });
+           if (!chosen.ok) { $("err").textContent = "That company couldn't be chosen. Try again."; return; }
+           postAndFollow("/api/auth/oauth2/continue", { postLogin: true }, $("err"));
+         };
+         const item = document.createElement("li");
+         item.appendChild(button);
+         $("list").appendChild(item);
+       }
+     })();`,
+  );
+}
+
+// Where an invitation link from invite_member leads. The person signs in (or
+// creates an account) with the INVITED email, then accepts. The organization
+// plugin's own accept endpoint does the checks: right email, pending and
+// unexpired invitation, and a verified email (src/auth.ts). Its own script,
+// not POST_AND_FOLLOW: this page's query string is ?id=..., not a signed
+// OAuth query, and must not be sent as one.
+export function acceptInvitationPage(): Response {
+  return page(
+    "Accept invitation",
+    `<h1>Join a company on Stockroom</h1>
+     <p id="bad" hidden>This invitation link is incomplete. Ask your company's admin to send it again.</p>
+     <form id="signin" hidden>
+       <p class="muted">Sign in with the email address the invitation was sent to.</p>
+       <div id="nameRow" hidden><label for="name">Your name</label><input id="name" autocomplete="name"></div>
+       <label for="email">Email</label><input id="email" type="email" required autocomplete="email">
+       <label for="password">Password</label><input id="password" type="password" required minlength="10" autocomplete="current-password">
+       <button id="submit" type="submit">Sign in</button>
+       <p class="muted"><a href="#" id="toggle">No account yet? Create one</a></p>
+     </form>
+     <div id="accept" hidden>
+       <p>Signed in as <strong id="who"></strong>.</p>
+       <button id="yes" type="button">Accept invitation</button>
+       <p class="muted"><a href="#" id="signout">Not you? Sign out</a></p>
+     </div>
+     <p class="error" id="err" role="alert"></p>`,
+    `const $ = (id) => document.getElementById(id);
+     const invitationId = new URLSearchParams(location.search).get("id") || "";
+     async function post(path, body) {
+       const res = await fetch(path, {
+         method: "POST",
+         headers: { "content-type": "application/json" },
+         credentials: "same-origin",
+         body: JSON.stringify(body),
+       });
+       return { ok: res.ok, data: await res.json().catch(() => ({})) };
+     }
+     async function show() {
+       const res = await fetch("/api/auth/get-session", { credentials: "same-origin" });
+       const session = res.ok ? await res.json().catch(() => null) : null;
+       const signedIn = Boolean(session && session.user);
+       $("signin").hidden = signedIn;
+       $("accept").hidden = !signedIn;
+       if (signedIn) $("who").textContent = session.user.email;
+     }
+     // What each refusal from the organization plugin means for this person.
+     const REASONS = {
+       EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION:
+         "Your email address isn't verified yet. Stockroom doesn't send verification emails, so ask Stockroom support to verify it, then try again.",
+       YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION:
+         "This invitation is for a different email address. Sign out, then sign in with the address it was sent to.",
+       INVITATION_NOT_FOUND:
+         "This invitation has expired, was already used, or doesn't exist. Ask your company's admin for a new one.",
+     };
+     let signingUp = false;
+     $("toggle").onclick = (e) => {
+       e.preventDefault();
+       signingUp = !signingUp;
+       $("nameRow").hidden = !signingUp;
+       $("submit").textContent = signingUp ? "Create account" : "Sign in";
+       $("toggle").textContent = signingUp ? "Already have an account? Sign in" : "No account yet? Create one";
+     };
+     $("signin").onsubmit = async (e) => {
+       e.preventDefault();
+       $("err").textContent = "";
+       const email = $("email").value, password = $("password").value;
+       const result = signingUp
+         ? await post("/api/auth/sign-up/email", { name: $("name").value.trim() || email, email, password })
+         : await post("/api/auth/sign-in/email", { email, password });
+       if (!result.ok) { $("err").textContent = result.data.message || "That didn't work. Try again."; return; }
+       show();
+     };
+     $("signout").onclick = async (e) => {
+       e.preventDefault();
+       await post("/api/auth/sign-out", {});
+       show();
+     };
+     $("yes").onclick = async () => {
+       $("err").textContent = "";
+       const result = await post("/api/auth/organization/accept-invitation", { invitationId });
+       if (!result.ok) {
+         $("err").textContent = REASONS[result.data.code] || result.data.message || "The invitation couldn't be accepted. Try again.";
+         return;
+       }
+       document.body.innerHTML =
+         "<h1>You've joined</h1><p>To work in this company from Claude or ChatGPT, disconnect Stockroom there and connect it again, then pick this company.</p>";
+     };
+     if (!invitationId) { $("bad").hidden = false; } else { show(); }`,
   );
 }

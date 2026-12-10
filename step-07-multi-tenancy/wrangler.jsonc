@@ -66,5 +66,16 @@
 			"database_id": "db76f10a-f6f7-4cf9-886e-d32eef6a56e9",
 			"migrations_dir": "migrations"
 		}
+	],
+	// A short-lived copy of each company's settings (step 07, instruction 5).
+	// Neon is the source of truth; every key is org:<orgId>:settings, built
+	// only by tenantKey() in src/tenant-context.ts.
+	// Created with: npx wrangler kv namespace create learn-mcp-step-07-settings
+	// wrangler dev and the tests use a local KV store, not this namespace.
+	"kv_namespaces": [
+		{
+			"binding": "SETTINGS_CACHE",
+			"id": "ba3cee4aee1b4120b518a4bf438dc2c0"
+		}
 	]
 }

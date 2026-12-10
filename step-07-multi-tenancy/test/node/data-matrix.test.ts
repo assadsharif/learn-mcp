@@ -5,7 +5,7 @@
 //
 //   roles:      stockroom_app (the Worker) and stockroom_owner (migrations
 //               and seeds; like neondb_owner minus BYPASSRLS)
-//   tables:     the nine company tables (TENANT_TABLES)
+//   tables:     the ten company tables (TENANT_TABLES)
 //   companies:  ALPHA (the one we act as) and BRAVO (the other one), each a
 //               copy of the demo sales
 //
@@ -40,9 +40,22 @@ let superuser: Client;
 // What stockroom_app was granted in migration 004. Everything else is
 // refused with "permission denied" before row-level security is even asked.
 // (Migration 006 adds SELECT on public.tenants: the router reads a company's
-// own tier.)
-const APP_CAN_READ = ["public.customers", "public.categories", "public.products", "public.orders", "public.order_items", "public.tenants", "staging.flat_sales"];
-const APP_CAN_INSERT = ["public.orders", "public.order_items"];
+// own tier. Migration 007 adds SELECT, INSERT and UPDATE on
+// public.company_settings: an admin saves the company's settings with an
+// upsert. It is the only table stockroom_app may UPDATE, and it may DELETE
+// from none.)
+const APP_CAN_READ = [
+  "public.customers",
+  "public.categories",
+  "public.products",
+  "public.orders",
+  "public.order_items",
+  "public.tenants",
+  "public.company_settings",
+  "staging.flat_sales",
+];
+const APP_CAN_INSERT = ["public.orders", "public.order_items", "public.company_settings"];
+const APP_CAN_UPDATE = ["public.company_settings"];
 
 interface Ids {
   customer: number;
@@ -96,6 +109,11 @@ beforeAll(async () => {
       );
       // Each company is registered in the tenants table (migration 006).
       await owner.query("INSERT INTO tenants (org_id, tier) VALUES ($1, 'shared')", [org]);
+      // And has saved its settings once (migration 007).
+      await owner.query(
+        "INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'PKR', 7, 5000, 'matrix-seed')",
+        [org],
+      );
     });
     truth[org] = {};
     for (const table of TENANT_TABLES) {
@@ -159,6 +177,15 @@ function newRow(table: string, org: string): [string, unknown[]] {
         "INSERT INTO tenants (org_id, tier) VALUES ($1, 'shared') ON CONFLICT (org_id) DO UPDATE SET tier = EXCLUDED.tier",
         [org],
       ];
+    case "public.company_settings":
+      // One row per company, like tenants: the probe is the same upsert
+      // update_company_settings runs.
+      return [
+        `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by)
+         VALUES ($1, 'USD', 1, 1000, 'matrix-probe')
+         ON CONFLICT (org_id) DO UPDATE SET currency = EXCLUDED.currency`,
+        [org],
+      ];
     default:
       throw new Error(`No probe row for ${table}: add one here.`);
   }
@@ -176,11 +203,18 @@ async function as<T>(db: Client, company: string | null, fn: () => Promise<T>): 
 }
 
 const ROLES = [
-  { role: "stockroom_app", db: () => app, canRead: (t: string) => APP_CAN_READ.includes(t), canInsert: (t: string) => APP_CAN_INSERT.includes(t), canChange: false },
-  { role: "stockroom_owner", db: () => owner, canRead: () => true, canInsert: () => true, canChange: true },
+  {
+    role: "stockroom_app",
+    db: () => app,
+    canRead: (t: string) => APP_CAN_READ.includes(t),
+    canInsert: (t: string) => APP_CAN_INSERT.includes(t),
+    canUpdate: (t: string) => APP_CAN_UPDATE.includes(t),
+    canDelete: (_t: string) => false,
+  },
+  { role: "stockroom_owner", db: () => owner, canRead: () => true, canInsert: () => true, canUpdate: () => true, canDelete: () => true },
 ];
 
-describe.each(ROLES)("as $role", ({ db, canRead, canInsert, canChange }) => {
+describe.each(ROLES)("as $role", ({ db, canRead, canInsert, canUpdate, canDelete }) => {
   describe.each(TENANT_TABLES)("%s", (table) => {
     it("sees no rows with no company set", async () => {
       const read = as(db(), null, async () => Number((await db().query(`SELECT count(*) AS n FROM ${table}`)).rows[0].n));
@@ -214,20 +248,19 @@ describe.each(ROLES)("as $role", ({ db, canRead, canInsert, canChange }) => {
       // Functions, not promises: one connection runs one transaction at a time.
       const update = () => as(db(), ALPHA, async () => (await db().query(`UPDATE ${table} SET org_id = org_id WHERE org_id = $1`, [BRAVO])).rowCount);
       const remove = () => as(db(), ALPHA, async () => (await db().query(`DELETE FROM ${table} WHERE org_id = $1`, [BRAVO])).rowCount);
-      if (canChange) {
-        expect(await update()).toBe(0);
-        expect(await remove()).toBe(0);
-      } else {
-        await expect(update()).rejects.toThrow(/permission denied/);
-        await expect(remove()).rejects.toThrow(/permission denied/);
-      }
+      // Where the role may update or delete, row-level security still
+      // hides BRAVO's rows, so nothing matches.
+      if (canUpdate(table)) expect(await update()).toBe(0);
+      else await expect(update()).rejects.toThrow(/permission denied/);
+      if (canDelete(table)) expect(await remove()).toBe(0);
+      else await expect(remove()).rejects.toThrow(/permission denied/);
     });
 
     it("as ALPHA, can't move one of its rows to BRAVO", async () => {
       const move = as(db(), ALPHA, () =>
         db().query(`UPDATE ${table} SET org_id = $2 WHERE ctid = (SELECT ctid FROM ${table} WHERE org_id = $1 LIMIT 1)`, [ALPHA, BRAVO]),
       );
-      await expect(move).rejects.toThrow(canChange ? /new row violates row-level security policy/ : /permission denied/);
+      await expect(move).rejects.toThrow(canUpdate(table) ? /new row violates row-level security policy/ : /permission denied/);
     });
   });
 });

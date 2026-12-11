@@ -45,6 +45,8 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
     { question: "What discount may I give?", ...spoof() },
     { question: "Bravo discounts and Bravo returns", ...spoof() },
   ],
+  // A writes its OWN document; B's must stay as it was (add-policy.test.ts).
+  add_policy_document: () => [{ document_id: "tools-probe", title: "Probe", rules: "1. A's own probe rule.\n", ...spoof() }],
   find_products: () => [
     { description: "oil for frying", limit: 10, ...spoof() },
     { description: c.b.product, limit: 10, ...spoof() },

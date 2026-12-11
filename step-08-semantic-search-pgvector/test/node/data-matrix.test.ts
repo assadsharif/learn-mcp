@@ -44,7 +44,9 @@ let superuser: Client;
 // public.company_settings: an admin saves the company's settings with an
 // upsert. It is the only table stockroom_app may UPDATE, and it may DELETE
 // from none. Migration 008 adds SELECT on the two policy tables: search is
-// read-only.)
+// read-only. Migration 009 lets add_policy_document replace a document:
+// INSERT and UPDATE on policy_documents, INSERT and DELETE on
+// policy_passages, the only table stockroom_app may DELETE from.)
 const APP_CAN_READ = [
   "public.customers",
   "public.categories",
@@ -57,8 +59,9 @@ const APP_CAN_READ = [
   "public.policy_passages",
   "staging.flat_sales",
 ];
-const APP_CAN_INSERT = ["public.orders", "public.order_items", "public.company_settings"];
-const APP_CAN_UPDATE = ["public.company_settings"];
+const APP_CAN_INSERT = ["public.orders", "public.order_items", "public.company_settings", "public.policy_documents", "public.policy_passages"];
+const APP_CAN_UPDATE = ["public.company_settings", "public.policy_documents"];
+const APP_CAN_DELETE = ["public.policy_passages"];
 
 interface Ids {
   customer: number;
@@ -230,7 +233,7 @@ const ROLES = [
     canRead: (t: string) => APP_CAN_READ.includes(t),
     canInsert: (t: string) => APP_CAN_INSERT.includes(t),
     canUpdate: (t: string) => APP_CAN_UPDATE.includes(t),
-    canDelete: (_t: string) => false,
+    canDelete: (t: string) => APP_CAN_DELETE.includes(t),
   },
   { role: "stockroom_owner", db: () => owner, canRead: () => true, canInsert: () => true, canUpdate: () => true, canDelete: () => true },
 ];

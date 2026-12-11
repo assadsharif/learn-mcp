@@ -29,6 +29,8 @@ import { connect, freshMigratedDb } from "./fresh-db.ts";
 import { type Embedder, loadCompany, readPolicyFolder } from "../../scripts/policy-loader.ts";
 import { TEST_EMBEDDER, testEmbed } from "../../src/embedding.ts";
 import { findProducts, searchPolicies } from "../../src/policy-search.ts";
+import { readPolicyDocument, replacePolicyDocument } from "../../src/policy-store.ts";
+import { parsePolicyDocument } from "../../src/policy-text.ts";
 
 const testEmbedder: Embedder = { model: TEST_EMBEDDER, embed: async (texts) => testEmbed(texts) };
 
@@ -182,6 +184,31 @@ describe("the query check", () => {
     const { normal, noSafetyNet } = await bothWays((db) => searchPolicies(db, ALPHA, vector!, TEST_EMBEDDER));
     expect(normal.passages.length, "the search returns passages to compare").toBeGreaterThan(0);
     expect(noSafetyNet).toEqual(normal);
+  });
+
+  it("add_policy_document reads and replaces only the caller's own document itself", async () => {
+    // Both companies have a "discounts" document. Without the safety net
+    // (superuser, no company set, rolled back), replacing ALPHA's must leave
+    // BRAVO's exactly as it was.
+    const { normal, noSafetyNet } = await bothWays((db) => readPolicyDocument(db, ALPHA, "discounts"));
+    expect(normal?.rules.length).toBeGreaterThan(0);
+    expect(noSafetyNet).toEqual(normal);
+
+    const doc = parsePolicyDocument("discounts", "1. Only one rule now.\n", "Discounts");
+    await superuser.query("BEGIN");
+    try {
+      await replacePolicyDocument(superuser, ALPHA, doc, testEmbed(["Only one rule now."]), TEST_EMBEDDER);
+      const { rows } = await superuser.query(
+        "SELECT org_id, count(*)::int AS rules FROM policy_passages WHERE document_id = 'discounts' AND org_id IN ($1, $2) GROUP BY org_id ORDER BY org_id",
+        [ALPHA, BRAVO],
+      );
+      expect(rows).toEqual([
+        { org_id: ALPHA, rules: 1 },
+        { org_id: BRAVO, rules: 5 },
+      ]);
+    } finally {
+      await superuser.query("ROLLBACK");
+    }
   });
 
   it("find_products filters by company itself", async () => {

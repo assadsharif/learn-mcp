@@ -16,6 +16,7 @@ import { basename, join } from "node:path";
 import type { Client } from "pg";
 import { checkVectors, toPgVector } from "../src/embedding.ts";
 import { type PolicyDocument, parsePolicyDocument } from "../src/policy-text.ts";
+import { replacePolicyDocument } from "../src/policy-store.ts";
 import { inTenantTransaction } from "../src/tenant.ts";
 import { DEMO_ORG } from "./seed.ts";
 
@@ -79,23 +80,12 @@ export async function loadCompany(
 
   // 3. Write it all for this company in ONE transaction: a failure anywhere
   //    leaves the company's previous policies exactly as they were.
+  //    The same write path as the add_policy_document tool (src/policy-store.ts).
   await inTenantTransaction(db, orgId, async (tx) => {
+    let offset = 0;
     for (const doc of documents) {
-      await tx.query(
-        `INSERT INTO policy_documents (org_id, document_id, title) VALUES ($1, $2, $3)
-         ON CONFLICT (org_id, document_id)
-         DO UPDATE SET title = EXCLUDED.title, version = policy_documents.version + 1, updated_at = now()`,
-        [orgId, doc.documentId, doc.title],
-      );
-      // Replace, never merge: a rule removed from the file must disappear.
-      await tx.query("DELETE FROM policy_passages WHERE org_id = $1 AND document_id = $2", [orgId, doc.documentId]);
-    }
-    for (const [i, p] of passages.entries()) {
-      await tx.query(
-        `INSERT INTO policy_passages (org_id, document_id, line, content, embedding, embedding_model)
-         VALUES ($1, $2, $3, $4, $5::vector, $6)`,
-        [orgId, p.documentId, p.line, p.content, toPgVector(vectors[i]!), model],
-      );
+      await replacePolicyDocument(tx, orgId, doc, vectors.slice(offset, offset + doc.passages.length), model);
+      offset += doc.passages.length;
     }
     for (const [i, p] of products.entries()) {
       await tx.query(

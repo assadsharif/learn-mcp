@@ -38,7 +38,7 @@ export interface TableSecurity {
   policies: { name: string; command: string; roles: string[]; permissive: boolean; using: string | null; check: string | null }[];
 }
 
-// Exactly what migrations 004, 006, 007 and 008 grant. Anything else is a finding.
+// Exactly what migrations 004, 006, 007, 008 and 009 grant. Anything else is a finding.
 export const EXPECTED_TABLE_PRIVILEGES = [
   "public.categories: SELECT",
   "public.company_settings: INSERT",
@@ -49,7 +49,12 @@ export const EXPECTED_TABLE_PRIVILEGES = [
   "public.order_items: SELECT",
   "public.orders: INSERT",
   "public.orders: SELECT",
+  // 009: add_policy_document replaces a document and its rules.
+  "public.policy_documents: INSERT",
   "public.policy_documents: SELECT",
+  "public.policy_documents: UPDATE",
+  "public.policy_passages: DELETE",
+  "public.policy_passages: INSERT",
   "public.policy_passages: SELECT",
   "public.products: SELECT",
   "public.tenants: SELECT",

@@ -12,8 +12,10 @@ import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { createOrder } from "./orders";
 import { openCursor, sealCursor } from "./cursor";
-import { embed } from "./embed";
+import { currentModel, embed } from "./embed";
 import { MAX_PRODUCT_RESULTS, findProducts, searchPolicies } from "./policy-search";
+import { isUnchanged, readPolicyDocument, replacePolicyDocument } from "./policy-store";
+import { MAX_DOCUMENT_LENGTH, MAX_RULE_LENGTH, MAX_RULES, MAX_TITLE_LENGTH, PolicyFormatError, parsePolicyDocument } from "./policy-text";
 import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage, ssoResultPage, ssoSetupPage } from "./pages";
 import {
   COMPARISON_ABOUT,
@@ -788,6 +790,94 @@ function createServer(): McpServer {
         `${result.products.length} product(s), closest first:\n` +
         result.products.map((p) => `- ${p.product} (${p.category}, Rs ${p.listPrice}) [similarity ${p.similarity}]: ${p.description}`).join("\n");
       return { content: [{ type: "text", text }], structuredContent: { ...result } };
+    },
+  );
+
+  // --- add_policy_document (step 08, instruction 6) ---------------------------
+  // Annotations:
+  //   readOnlyHint false    it writes
+  //   destructiveHint true  it REPLACES the company's earlier version of the
+  //                         document: rules left out are gone
+  //   idempotentHint true   sending the same document again changes nothing
+  //                         (isUnchanged: no model call, no new version)
+  //   openWorldHint false   it writes only to Stockroom's own database; the
+  //                         embedding runs on Workers AI through our binding
+  const REPLACES = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+
+  server.registerTool(
+    "add_policy_document",
+    {
+      title: "Add or replace a sales policy document",
+      description:
+        "Add a sales policy document to the user's company, or replace the company's earlier version of it, so search_sales_policy can find and cite its rules. Only company admins may do this; for a member it returns a 403 error and changes nothing. " +
+        "Give a short document_id (lower-case letters, digits and dashes, e.g. \"delivery\"), a title, and the rules as numbered lines (\"1. ...\", \"2. ...\"), one rule per number; an indented line continues the rule above it. " +
+        `At most ${MAX_RULES} rules of up to ${MAX_RULE_LENGTH} characters each, and ${MAX_DOCUMENT_LENGTH.toLocaleString("en-US")} characters in all. ` +
+        "Replacing a document removes every rule of the old version that isn't in the new one, so send the WHOLE document, and only call this when an admin has asked to add or change that document.",
+      inputSchema: z.object({
+        document_id: z
+          .string()
+          .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, { error: "must be lower-case letters, digits and dashes, e.g. \"credit-terms\"" })
+          .describe("Short id of the document, e.g. \"discounts\" or \"delivery\". The same id replaces that document."),
+        title: z.string().trim().min(1).max(MAX_TITLE_LENGTH).describe("The document's title, e.g. \"Delivery\"."),
+        rules: z
+          .string()
+          .min(1)
+          .max(MAX_DOCUMENT_LENGTH, {
+            error: `is too large: at most ${MAX_DOCUMENT_LENGTH.toLocaleString("en-US")} characters. Nothing was changed. Split it into two documents.`,
+          })
+          .describe("The rules, numbered 1, 2, 3... one per line, with no \"# \" heading (the title is given separately)."),
+      }),
+      outputSchema: z.object({
+        document: z.string(),
+        title: z.string(),
+        version: z.number().int(),
+        rules: z.number().int(),
+        replaced: z.boolean(),
+        unchanged: z.boolean(),
+      }),
+      annotations: REPLACES,
+    },
+    async ({ document_id, title, rules }, ctx) => {
+      if (tenantOf(ctx).role !== "admin") return adminOnly("add or change policy documents");
+      let doc;
+      try {
+        doc = parsePolicyDocument(document_id, rules, title);
+      } catch (err) {
+        if (err instanceof PolicyFormatError) return toolError(`${err.message} Nothing was changed.`);
+        throw err;
+      }
+      const model = currentModel();
+      let stored;
+      try {
+        stored = await forTenant(ctx, (db, orgId) => readPolicyDocument(db, orgId, document_id));
+      } catch (err) {
+        return dbError("add_policy_document", ctx, err);
+      }
+      const summary = (r: { version: number; rules: number; replaced: boolean; unchanged: boolean }) => ({
+        document: document_id,
+        title: doc.title,
+        ...r,
+      });
+      if (stored && isUnchanged(stored, doc, model)) {
+        const out = summary({ version: stored.version, rules: stored.rules.length, replaced: false, unchanged: true });
+        return { content: [{ type: "text", text: `"${doc.title}" is already stored exactly like this (version ${stored.version}). Nothing was changed.` }], structuredContent: out };
+      }
+      let embedded;
+      try {
+        embedded = await embed(doc.passages.map((p) => p.content));
+      } catch (err) {
+        return embedError("add_policy_document", ctx, err);
+      }
+      let result;
+      try {
+        // One transaction: the old version stays whole unless the new one is written whole.
+        result = await forTenant(ctx, (db, orgId) => replacePolicyDocument(db, orgId, doc, embedded.vectors, embedded.model));
+      } catch (err) {
+        return dbError("add_policy_document", ctx, err);
+      }
+      const out = summary({ ...result, unchanged: false });
+      const text = `${result.replaced ? "Replaced" : "Added"} "${doc.title}" (${document_id}): ${result.rules} rule(s), now version ${result.version}. search_sales_policy can find them now.`;
+      return { content: [{ type: "text", text }], structuredContent: out };
     },
   );
 

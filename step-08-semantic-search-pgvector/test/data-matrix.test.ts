@@ -34,6 +34,7 @@ const BOB_POLICY = "# Discounts\n1. Marker sales reps may give up to 3% off any 
 // Every tool the server lists. A new tool makes the first test fail until
 // it is added to this matrix (and to the query check, if it reads data).
 const COVERED_TOOLS = [
+  "add_policy_document",
   "answer_business_question",
   "compare_designs",
   "create_order",
@@ -131,7 +132,11 @@ describe("the matrix covers every tool", () => {
         .filter((p) => /(_?id|_number)$/i.test(p))
         .map((p) => `${t.name}.${p}`),
     );
-    expect(idInputs).toEqual(["create_order.order_number"]);
+    // Step 08: add_policy_document.document_id names a document OF THE
+    // CALLER'S company (the key is org_id + document_id), so the same id in
+    // another company is a different document: tested below, as "writes
+    // only the caller's own document".
+    expect(idInputs.sort()).toEqual(["add_policy_document.document_id", "create_order.order_number"]);
   });
 
   it("no tool takes a company, tenant or user as input (step 07)", async () => {
@@ -219,6 +224,15 @@ describe.each([
   it("compare_designs customer_cities names the caller's own customers", async () => {
     const reply = await callTool(caller().accessToken, "compare_designs", { comparison: "customer_cities" });
     expect(hasAny(reply.result?.structuredContent, mine).length).toBeGreaterThan(0);
+  });
+
+  it("add_policy_document writes only the caller's own document, even with the same id", async () => {
+    const mineText = mine === ALPHA_MARKERS ? "1. Karachi deliveries are free.\n" : "1. Marker deliveries are free.\n";
+    const reply = await callTool(caller().accessToken, "add_policy_document", { document_id: "matrix-delivery", title: "Delivery", rules: mineText });
+    expect(reply.result?.isError, JSON.stringify(reply)).toBeFalsy();
+    const found = await callTool(caller().accessToken, "search_sales_policy", { question: "Are deliveries free?" });
+    expect(hasAny(found.result, mine).length).toBeGreaterThan(0);
+    expect(hasAny(found.result, theirs)).toEqual([]);
   });
 
   it("search_sales_policy: own rules, none of the other company's", async () => {

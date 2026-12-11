@@ -30,6 +30,12 @@ export interface Embedded {
 // else (an error shape, a different model's output) fails the parse.
 const BgeM3Output = z.object({ data: z.array(z.array(z.number())) });
 
+// The model embed() will use right now, known without calling it: lets a
+// caller check what is already stored before paying for a model call.
+export function currentModel(): string {
+  return modelFor(embedderFromSetting(env.EMBEDDER));
+}
+
 export async function embed(texts: readonly string[]): Promise<Embedded> {
   if (texts.length === 0) throw new EmbeddingError("Nothing to embed.");
   if (texts.some((t) => t.trim() === "")) throw new EmbeddingError("Can't embed an empty text.");

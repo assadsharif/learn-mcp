@@ -69,3 +69,8 @@ Copied from step 07 at `step-07-done` (commit bd0b9a8): 85 source and config fil
 
 - Typecheck: clean.
 - Tests: 530 of 530 passed in 25 files, run against the Docker test database. This includes the check that each Hyperdrive binding has its own real id.
+
+## Instructions 3 and 4: pgvector and embeddings
+
+- **Who did what:** Claude wrote migration 008, the embedding code, the sample policies and the tests, ran `db:migrate:all:dev` (008 on both `step-08-dev` branches, after my OK) and ran `npm run embed` on the dev branches only. I checked the branch hosts (`ep-dry-lake`, `ep-empty-feather`) in Neon, created the Workers AI token from the dashboard template (Workers AI Read and Edit only) and saved it in the git-ignored `.dev.vars.workers-ai`. My file first landed in a nested `step-08-semantic-search-pgvector/` folder, so the script saw an empty file; Claude moved it to the step folder and removed the empty nested folder. Production branches were not touched.
+- **Result:** both dev companies (step 7's IDs, because step 08's auth database has no companies until I sign in) got 3 documents, 15 passages and 10 product descriptions with `@cf/baai/bge-m3`. The first run embedded 0 product descriptions, because these companies were seeded before migration 008; Claude added a copy of the demo's descriptions to the embed script and re-ran it. Re-run `npm run embed` for the new company IDs after the first step-08 sign-in. Tests: 609 of 609 passed, typecheck clean.

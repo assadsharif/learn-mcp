@@ -42,7 +42,7 @@ export default defineConfig({
 			// --local for the local copy; without it, cf writes to the remote database).
 			AUTH_DB: bindings.d1({
 				name: "learn-mcp-step-08-auth",
-				id: "TODO-step-08-auth-d1-id",
+				id: "efb20ca5-fee7-41b3-a92d-848554004abe",
 			}),
 
 			// Business data lives in Neon Postgres, reached ONLY through Hyperdrive,
@@ -81,7 +81,7 @@ export default defineConfig({
 			// Its own namespace, learn-mcp-step-08-settings (created by Claude with cf after your OK).
 			// `cf dev` and the tests use a local KV store, not this namespace.
 			SETTINGS_CACHE: bindings.kv({
-				id: "TODO-step-08-settings-kv-id",
+				id: "5f648c072e504cb88cc5a8cee729cb73",
 			}),
 		},
 	},

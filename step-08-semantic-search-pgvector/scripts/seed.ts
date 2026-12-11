@@ -49,7 +49,7 @@ export async function seedCompany(db: Client, targetOrg: string, sourceOrg: stri
     const customers = await read(`SELECT name, email, city FROM customers WHERE org_id = $1 ORDER BY customer_id`);
     const categories = await read(`SELECT name FROM categories WHERE org_id = $1 ORDER BY category_id`);
     const products = await read(
-      `SELECT p.name, c.name AS category, p.list_price
+      `SELECT p.name, c.name AS category, p.list_price, p.description
        FROM products p JOIN categories c ON (c.org_id, c.category_id) = (p.org_id, p.category_id)
        WHERE p.org_id = $1 ORDER BY p.product_id`,
     );
@@ -93,9 +93,9 @@ export async function seedCompany(db: Client, targetOrg: string, sourceOrg: stri
     // IDs differ between companies, so rows are matched by their natural
     // keys (category name, customer email, product name, order number).
     const addedProducts = await write(
-      `INSERT INTO products (org_id, category_id, name, list_price)
-       SELECT $1, c.category_id, r.name, r.list_price
-       FROM jsonb_to_recordset($2::jsonb) AS r(name text, category text, list_price numeric)
+      `INSERT INTO products (org_id, category_id, name, list_price, description)
+       SELECT $1, c.category_id, r.name, r.list_price, r.description
+       FROM jsonb_to_recordset($2::jsonb) AS r(name text, category text, list_price numeric, description text)
        JOIN categories c ON (c.org_id, c.name) = ($1, r.category)
        ON CONFLICT (org_id, name) DO NOTHING`,
       products,

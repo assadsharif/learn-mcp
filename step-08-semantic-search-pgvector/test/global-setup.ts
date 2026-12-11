@@ -42,6 +42,19 @@ export default async function setup(): Promise<void> {
         ? `ALTER ROLE ${TEST_OWNER_ROLE} WITH ${attrs} PASSWORD '${TEST_OWNER_PASSWORD}'`
         : `CREATE ROLE ${TEST_OWNER_ROLE} WITH ${attrs} PASSWORD '${TEST_OWNER_PASSWORD}'`,
     );
+    // pgvector (migration 008) isn't a "trusted" extension, so the owner
+    // (not a superuser) can't create it. Installing it once in template1,
+    // the database every CREATE DATABASE copies, gives every test database
+    // it, including the ones tests make for themselves. Migration 008's
+    // CREATE EXTENSION IF NOT EXISTS then finds it there. On Neon the owner
+    // can create it, so the migration does it there.
+    const template = new Client({ connectionString: TEST_ADMIN_URL.replace(/\/postgres$/, "/template1") });
+    await template.connect();
+    try {
+      await template.query("CREATE EXTENSION IF NOT EXISTS vector");
+    } finally {
+      await template.end();
+    }
     for (const { name } of DATABASES) {
       await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
       await admin.query(`CREATE DATABASE ${name} OWNER ${TEST_OWNER_ROLE}`);

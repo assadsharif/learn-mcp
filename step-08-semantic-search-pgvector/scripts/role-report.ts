@@ -12,13 +12,15 @@ import type { Client } from "pg";
 export const CONNECTOR = "stockroom_app";
 
 // Every table that holds company rows: row-level security must be ENABLED and
-// FORCED on each, with only the tenant_isolation policy (migrations 005 to 007).
+// FORCED on each, with only the tenant_isolation policy (migrations 005 to 008).
 export const TENANT_TABLES = [
   "public.categories",
   "public.company_settings",
   "public.customers",
   "public.order_items",
   "public.orders",
+  "public.policy_documents",
+  "public.policy_passages",
   "public.products",
   "public.tenants",
   "staging.cleanup_decisions",
@@ -36,7 +38,7 @@ export interface TableSecurity {
   policies: { name: string; command: string; roles: string[]; permissive: boolean; using: string | null; check: string | null }[];
 }
 
-// Exactly what migrations 004, 006 and 007 grant. Anything else is a finding.
+// Exactly what migrations 004, 006, 007 and 008 grant. Anything else is a finding.
 export const EXPECTED_TABLE_PRIVILEGES = [
   "public.categories: SELECT",
   "public.company_settings: INSERT",
@@ -47,6 +49,8 @@ export const EXPECTED_TABLE_PRIVILEGES = [
   "public.order_items: SELECT",
   "public.orders: INSERT",
   "public.orders: SELECT",
+  "public.policy_documents: SELECT",
+  "public.policy_passages: SELECT",
   "public.products: SELECT",
   "public.tenants: SELECT",
   "staging.flat_sales: SELECT",

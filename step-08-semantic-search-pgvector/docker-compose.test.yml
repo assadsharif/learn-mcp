@@ -1,6 +1,7 @@
 # The test database: a throwaway Postgres that only the test run uses.
 # Same major version as the Neon project (PostgreSQL 18), so SQL that works
-# here works there. Start it with `npm run db:test:up`.
+# here works there, plus pgvector, which Neon offers on every plan.
+# Start it with `npm run db:test:up`.
 #
 # The user and password below are NOT secrets: they only open this local
 # container, which listens on 127.0.0.1 (this computer) and nowhere else.
@@ -8,7 +9,9 @@
 # it is meant to last.
 services:
   postgres:
-    image: postgres:18
+    # PostgreSQL 18 with the pgvector extension (step 08, migration 008):
+    # plain postgres:18 has no vector type.
+    image: pgvector/pgvector:pg18
     container_name: learn-mcp-step08-testdb
     environment:
       POSTGRES_USER: test

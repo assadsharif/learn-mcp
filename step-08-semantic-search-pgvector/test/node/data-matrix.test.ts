@@ -5,7 +5,7 @@
 //
 //   roles:      stockroom_app (the Worker) and stockroom_owner (migrations
 //               and seeds; like neondb_owner minus BYPASSRLS)
-//   tables:     the ten company tables (TENANT_TABLES)
+//   tables:     the twelve company tables (TENANT_TABLES)
 //   companies:  ALPHA (the one we act as) and BRAVO (the other one), each a
 //               copy of the demo sales
 //
@@ -43,7 +43,8 @@ let superuser: Client;
 // own tier. Migration 007 adds SELECT, INSERT and UPDATE on
 // public.company_settings: an admin saves the company's settings with an
 // upsert. It is the only table stockroom_app may UPDATE, and it may DELETE
-// from none.)
+// from none. Migration 008 adds SELECT on the two policy tables: search is
+// read-only.)
 const APP_CAN_READ = [
   "public.customers",
   "public.categories",
@@ -52,6 +53,8 @@ const APP_CAN_READ = [
   "public.order_items",
   "public.tenants",
   "public.company_settings",
+  "public.policy_documents",
+  "public.policy_passages",
   "staging.flat_sales",
 ];
 const APP_CAN_INSERT = ["public.orders", "public.order_items", "public.company_settings"];
@@ -112,6 +115,15 @@ beforeAll(async () => {
       // And has saved its settings once (migration 007).
       await owner.query(
         "INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'PKR', 7, 5000, 'matrix-seed')",
+        [org],
+      );
+      // And has one policy document with one rule (migration 008). The
+      // embedding is a fixed placeholder: these tests are about who may see
+      // a row, not about search.
+      await owner.query("INSERT INTO policy_documents (org_id, document_id, title) VALUES ($1, 'discounts', 'Discounts')", [org]);
+      await owner.query(
+        `INSERT INTO policy_passages (org_id, document_id, line, content, embedding, embedding_model)
+         VALUES ($1, 'discounts', 1, 'Matrix seed rule.', array_fill(0.1::real, ARRAY[1024])::vector, 'matrix-test')`,
         [org],
       );
     });
@@ -184,6 +196,15 @@ function newRow(table: string, org: string): [string, unknown[]] {
         `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by)
          VALUES ($1, 'USD', 1, 1000, 'matrix-probe')
          ON CONFLICT (org_id) DO UPDATE SET currency = EXCLUDED.currency`,
+        [org],
+      ];
+    case "public.policy_documents":
+      return ["INSERT INTO policy_documents (org_id, document_id, title) VALUES ($1, 'matrix-probe', 'Matrix Probe')", [org]];
+    case "public.policy_passages":
+      // Line 2 of the company's own seeded document: line 1 is taken.
+      return [
+        `INSERT INTO policy_passages (org_id, document_id, line, content, embedding, embedding_model)
+         VALUES ($1, 'discounts', 2, 'Matrix probe rule.', array_fill(0.1::real, ARRAY[1024])::vector, 'matrix-test')`,
         [org],
       ];
     default:

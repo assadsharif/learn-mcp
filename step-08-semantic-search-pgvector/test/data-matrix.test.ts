@@ -21,6 +21,15 @@ import { inTenantTransaction } from "../src/tenant";
 import { callTool, rpc } from "./mcp";
 import { withOwnerDb } from "./owner-db";
 import { connectNewUser, type Connected } from "./oauth";
+import { type Embedder, loadCompany } from "../scripts/policy-loader.ts";
+import { TEST_EMBEDDER, testEmbed } from "../src/embedding";
+import { parsePolicyDocument } from "../src/policy-text";
+
+const testEmbedder: Embedder = { model: TEST_EMBEDDER, embed: async (texts) => testEmbed(texts) };
+// Step 08: each company's policies carry its own marker words, so a search
+// that leaked the other company's rule is caught by the same marker check.
+const ALICE_POLICY = "# Discounts\n1. Karachi sales reps may give up to 5% off any order.\n2. Discounts above 5% need a manager's approval in Karachi.\n";
+const BOB_POLICY = "# Discounts\n1. Marker sales reps may give up to 3% off any order.\n2. Discounts above 3% need a Marker manager's approval.\n";
 
 // Every tool the server lists. A new tool makes the first test fail until
 // it is added to this matrix (and to the query check, if it reads data).
@@ -29,6 +38,7 @@ const COVERED_TOOLS = [
   "compare_designs",
   "create_order",
   "describe_schema",
+  "find_products",
   "get_company_settings",
   "get_sales_summary",
   "invite_member",
@@ -36,6 +46,7 @@ const COVERED_TOOLS = [
   "list_my_companies",
   "list_orders",
   "remove_member",
+  "search_sales_policy",
   "update_company_settings",
 ];
 
@@ -81,7 +92,12 @@ beforeAll(async () => {
                  'Marker Widget', 'Marker Category', '99.00', '3')`,
         [org],
       );
+      // Step 08: a description, so bob's product can be found by meaning.
+      await db.query("UPDATE products SET description = 'Marker refined oil for frying and cooking.' WHERE org_id = $1", [org]);
     });
+    // Step 08: policies and product embeddings for both (test embedder).
+    await loadCompany(db, alice.orgId, [parsePolicyDocument("discounts", ALICE_POLICY)], testEmbedder);
+    await loadCompany(db, bob.orgId, [parsePolicyDocument("discounts", BOB_POLICY)], testEmbedder);
   });
 });
 
@@ -205,6 +221,20 @@ describe.each([
     expect(hasAny(reply.result?.structuredContent, mine).length).toBeGreaterThan(0);
   });
 
+  it("search_sales_policy: own rules, none of the other company's", async () => {
+    const reply = await callTool(caller().accessToken, "search_sales_policy", { question: "What discount may a sales rep give?" });
+    expect(reply.result?.structuredContent?.abstained).toBe(false);
+    expect(hasAny(reply.result, mine).length, "shows the caller's own rules").toBeGreaterThan(0);
+    expect(hasAny(reply.result, theirs)).toEqual([]);
+  });
+
+  it("find_products: own products, none of the other company's", async () => {
+    const reply = await callTool(caller().accessToken, "find_products", { description: "oil for frying", limit: 10 });
+    expect(reply.result?.structuredContent?.abstained).toBe(false);
+    expect(hasAny(reply.result, mine).length, "shows the caller's own products").toBeGreaterThan(0);
+    expect(hasAny(reply.result, theirs)).toEqual([]);
+  });
+
   it("describe_schema returns structure only: no rows of either company", async () => {
     const reply = await callTool(caller().accessToken, "describe_schema", {});
     expect(reply.result?.isError).toBeFalsy();
@@ -248,6 +278,8 @@ describe.each([
     ["list_company_members", () => ({})],
     ["list_my_companies", () => ({})],
     ["get_company_settings", () => ({})],
+    ["search_sales_policy", () => ({ question: "What discount may a sales rep give?" })],
+    ["find_products", () => ({ description: "oil for frying", limit: 10 })],
   ];
 
   // Not "BRAVO-MARK": an earlier test in this file has alice create her OWN

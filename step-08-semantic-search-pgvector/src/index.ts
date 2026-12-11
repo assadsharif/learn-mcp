@@ -12,6 +12,8 @@ import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { createOrder } from "./orders";
 import { openCursor, sealCursor } from "./cursor";
+import { embed } from "./embed";
+import { MAX_PRODUCT_RESULTS, findProducts, searchPolicies } from "./policy-search";
 import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage, ssoResultPage, ssoSetupPage } from "./pages";
 import {
   COMPARISON_ABOUT,
@@ -657,6 +659,135 @@ function createServer(): McpServer {
         `Created order ${o.order_number} on ${o.order_date} for ${o.customer} (${o.city}): ${o.units} unit(s), Rs ${o.total}.\n` +
         o.lines.map((l) => `- ${l.product}: ${l.quantity} x Rs ${l.unit_price} = Rs ${l.line_total}`).join("\n");
       return { content: [{ type: "text", text }], structuredContent: { order: o } };
+    },
+  );
+
+  // --- Search by meaning (step 08, instruction 5) ------------------------------
+  // Both tools: embed the user's words FIRST (src/embed.ts), then run one
+  // fixed query inside forTenant (src/policy-search.ts). Embedding before the
+  // transaction opens means a slow model call never holds a database
+  // connection. The company comes only from the verified token; the input is
+  // just words. Both are read-only.
+
+  // When the embedding model can't be reached: nothing was searched, so say
+  // so, and never let the model fall back on its own guess.
+  const embedError = (tool: string, ctx: HandlerContext, err: unknown) => {
+    logEvent({ event: "tool_failed", tool, orgId: tenantOf(ctx).orgId, outcome: "embed_error", code: errorCode(err) });
+    return toolError(
+      "The search couldn't run because the embedding model didn't answer. Nothing was searched. Wait a moment and try the same call again; don't answer from general knowledge meanwhile.",
+    );
+  };
+
+  const PassageSchema = z.object({
+    document: z.string(),
+    title: z.string(),
+    line: z.number().int(),
+    text: z.string(),
+    similarity: z.number(),
+  });
+
+  server.registerTool(
+    "search_sales_policy",
+    {
+      title: "Search the company's sales policies",
+      description:
+        "Search the user's company's own sales policies (discounts, returns, credit terms and any others the company has added) by meaning, and return up to three matching rules, each with its document, line number and a similarity score from 0 to 1. Use it for any question about what a salesperson may or may not do, such as how much discount is allowed, whether something can be returned, or how long a customer has to pay. Pass the user's question in their own words.\n" +
+        "Answer ONLY from the rules returned, and cite every rule you use by its title and line, for example \"(Discounts, line 3)\". If the result has abstained: true, the policies don't cover the question: tell the user that plainly and suggest they ask a manager. Never fill the gap from general knowledge or another company's practice.",
+      inputSchema: z.object({
+        question: z
+          .string()
+          .trim()
+          .min(3, { error: "must be the user's question, at least 3 characters" })
+          .max(500, { error: "must be at most 500 characters: shorten the question to its main point" })
+          .describe("The user's question about sales policy, in their own words."),
+      }),
+      outputSchema: z.object({
+        passages: z.array(PassageSchema),
+        abstained: z.boolean(),
+        bestSimilarity: z.number().nullable(),
+        threshold: z.number(),
+        message: z.string().optional(),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ question }, ctx) => {
+      let embedded;
+      try {
+        embedded = await embed([question]);
+      } catch (err) {
+        return embedError("search_sales_policy", ctx, err);
+      }
+      let result;
+      try {
+        result = await forTenant(ctx, (db, orgId) => searchPolicies(db, orgId, embedded.vectors[0]!, embedded.model));
+      } catch (err) {
+        return dbError("search_sales_policy", ctx, err);
+      }
+      if (result.abstained) {
+        const message =
+          "The company's sales policies don't cover this question. Tell the user so plainly, and suggest they ask a manager. Don't answer from general knowledge.";
+        return { content: [{ type: "text", text: message }], structuredContent: { ...result, message } };
+      }
+      const text =
+        `${result.passages.length} matching rule(s). Answer only from these and cite each one you use as (Title, line N):\n` +
+        result.passages.map((p) => `- (${p.title}, line ${p.line}) [similarity ${p.similarity}] ${p.text}`).join("\n");
+      return { content: [{ type: "text", text }], structuredContent: { ...result } };
+    },
+  );
+
+  server.registerTool(
+    "find_products",
+    {
+      title: "Find products by description",
+      description:
+        "Find products in the user's company's catalog by what they are or what they are for, in plain words (for example \"something to fry with\" or \"rice for a wedding\"), not by exact name. Returns the closest products, each with its category, list price in Pakistani rupees, one-line description and a similarity score from 0 to 1. Mention only products it returns, by their exact name, and say which description you relied on. If abstained is true, nothing in the catalog matches: say so rather than suggesting a product the company doesn't sell.",
+      inputSchema: z.object({
+        description: z
+          .string()
+          .trim()
+          .min(3, { error: "must describe the product, at least 3 characters" })
+          .max(300, { error: "must be at most 300 characters" })
+          .describe("What the user is looking for, in their own words."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_PRODUCT_RESULTS)
+          .default(5)
+          .describe(`How many products to return at most, 1 to ${MAX_PRODUCT_RESULTS}. Defaults to 5.`),
+      }),
+      outputSchema: z.object({
+        products: z.array(
+          z.object({ product: z.string(), category: z.string(), listPrice: z.number(), description: z.string(), similarity: z.number() }),
+        ),
+        abstained: z.boolean(),
+        bestSimilarity: z.number().nullable(),
+        threshold: z.number(),
+        message: z.string().optional(),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ description, limit }, ctx) => {
+      let embedded;
+      try {
+        embedded = await embed([description]);
+      } catch (err) {
+        return embedError("find_products", ctx, err);
+      }
+      let result;
+      try {
+        result = await forTenant(ctx, (db, orgId) => findProducts(db, orgId, embedded.vectors[0]!, embedded.model, limit));
+      } catch (err) {
+        return dbError("find_products", ctx, err);
+      }
+      if (result.abstained) {
+        const message = "No product in the company's catalog matches that description. Say so; don't suggest a product it doesn't sell.";
+        return { content: [{ type: "text", text: message }], structuredContent: { ...result, message } };
+      }
+      const text =
+        `${result.products.length} product(s), closest first:\n` +
+        result.products.map((p) => `- ${p.product} (${p.category}, Rs ${p.listPrice}) [similarity ${p.similarity}]: ${p.description}`).join("\n");
+      return { content: [{ type: "text", text }], structuredContent: { ...result } };
     },
   );
 

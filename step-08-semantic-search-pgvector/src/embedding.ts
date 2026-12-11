@@ -37,6 +37,33 @@ export function embedderFromSetting(value: string | undefined): EmbedderName {
   throw new EmbeddingError(`EMBEDDER must be "bge-m3" or "test", not "${value ?? ""}".`);
 }
 
+// The threshold: the lowest similarity (1 = same meaning) a passage needs to
+// be used. Below it the search ABSTAINS instead of offering the closest
+// passage, because the closest is not the same as "covered".
+//
+// It belongs to a MODEL: each model spreads its scores differently, so one
+// number can't serve two models. bge-m3's starting values come from real
+// scores on step-08-dev (NOTES.md): covered policy questions scored 0.66 to
+// 0.84, off-topic ones 0.34 to 0.49, and "free delivery?" (not in the
+// policies) 0.554. Product searches that should match scored 0.50 to 0.62,
+// and "a laptop charger" 0.448, so 0.45 was too close; 0.48 abstains on it.
+// Instruction 7's question set tunes them; change them only with its
+// numbers in front of you.
+const THRESHOLDS: Record<string, { policy: number; product: number }> = {
+  [BGE_M3]: { policy: 0.6, product: 0.48 },
+  // The test embedder counts shared words, so its scores sit on another
+  // scale: on the sample policies, covered test questions score 0.375 or
+  // more, off-topic ones 0.218 or less. 0.3 sits between them.
+  [TEST_EMBEDDER]: { policy: 0.3, product: 0.3 },
+};
+
+export function thresholdsFor(model: string): { policy: number; product: number } {
+  const t = THRESHOLDS[model];
+  // A model with no threshold must not search with some other model's.
+  if (!t) throw new EmbeddingError(`No search threshold is set for the model ${model}.`);
+  return t;
+}
+
 // Thrown when embedding fails or returns something unusable. Its message is
 // ours (never the model's input text), so it is safe to log.
 export class EmbeddingError extends Error {}

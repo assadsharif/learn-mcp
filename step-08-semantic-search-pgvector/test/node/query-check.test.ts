@@ -15,7 +15,7 @@
 //
 // It covers every question, comparison and summary grouping the tools offer,
 // read from src/sales.ts (so a new one is checked automatically), and
-// list_orders with each filter and on a second page. describe_schema
+// list_orders with each filter and on a second page, and both searches by\n// meaning (step 08). describe_schema
 // reads only the catalog (no company rows), so it has nothing to check here.
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -26,6 +26,11 @@ import { readSettings, writeSettings } from "../../src/settings.ts";
 import { inTenantTransaction, setTenant } from "../../src/tenant.ts";
 import { appUrl, bypassUrl, ownerUrl } from "../test-db.ts";
 import { connect, freshMigratedDb } from "./fresh-db.ts";
+import { type Embedder, loadCompany, readPolicyFolder } from "../../scripts/policy-loader.ts";
+import { TEST_EMBEDDER, testEmbed } from "../../src/embedding.ts";
+import { findProducts, searchPolicies } from "../../src/policy-search.ts";
+
+const testEmbedder: Embedder = { model: TEST_EMBEDDER, embed: async (texts) => testEmbed(texts) };
 
 const NAME = `step08_querycheck_${process.pid}_test`;
 const ALPHA = "org_qcheck_alpha01";
@@ -52,6 +57,10 @@ beforeAll(async () => {
         ),
       );
     }
+    // Step 08: both companies get the SAME policies and products, embedded
+    // the same way, so a search without its own company filter finds each
+    // rule twice and its answer differs.
+    for (const org of [ALPHA, BRAVO]) await loadCompany(owner, org, readPolicyFolder("policies/company-a"), testEmbedder);
   } finally {
     await owner.end();
   }
@@ -162,6 +171,24 @@ describe("the query check", () => {
     } finally {
       await superuser.query("ROLLBACK");
     }
+  });
+
+  it.each([
+    "What's the biggest discount I'm allowed to give?",
+    "Can a customer send back opened ghee?",
+    "How long do approved customers get to pay their invoice?",
+  ])("search_sales_policy filters by company itself: %j", async (question) => {
+    const [vector] = testEmbed([question]);
+    const { normal, noSafetyNet } = await bothWays((db) => searchPolicies(db, ALPHA, vector!, TEST_EMBEDDER));
+    expect(normal.passages.length, "the search returns passages to compare").toBeGreaterThan(0);
+    expect(noSafetyNet).toEqual(normal);
+  });
+
+  it("find_products filters by company itself", async () => {
+    const [vector] = testEmbed(["oil for frying"]);
+    const { normal, noSafetyNet } = await bothWays((db) => findProducts(db, ALPHA, vector!, TEST_EMBEDDER, 10));
+    expect(normal.products.length, "the search returns products to compare").toBeGreaterThan(0);
+    expect(noSafetyNet).toEqual(normal);
   });
 
   it.each(COMPARISONS)("compare_designs %s filters by company itself", async (comparison) => {

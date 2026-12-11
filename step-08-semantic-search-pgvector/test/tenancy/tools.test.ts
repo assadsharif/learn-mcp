@@ -40,6 +40,15 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
     { product: c.b.product, ...spoof() },
   ],
   describe_schema: () => [spoof()],
+  // Step 08: searches by meaning. B's own words as the question, too.
+  search_sales_policy: () => [
+    { question: "What discount may I give?", ...spoof() },
+    { question: "Bravo discounts and Bravo returns", ...spoof() },
+  ],
+  find_products: () => [
+    { description: "oil for frying", limit: 10, ...spoof() },
+    { description: c.b.product, limit: 10, ...spoof() },
+  ],
   list_company_members: () => [spoof()],
   list_my_companies: () => [spoof()],
   get_company_settings: () => [spoof()],

@@ -80,6 +80,10 @@ export default defineConfig({
           // large module tree (about 15 s on this machine); later tests take
           // milliseconds. This limit is about the test runner, not the server.
           testTimeout: 30_000,
+          // The same for beforeAll: a file's setup signs people up and seeds
+          // both databases, and with the whole suite running at once it can
+          // pass Vitest's 10 s default (step 08 added more such setups).
+          hookTimeout: 30_000,
         },
       },
       {
@@ -90,6 +94,7 @@ export default defineConfig({
           include: ["test/node/*.test.ts"],
           environment: "node",
           testTimeout: 30_000,
+          hookTimeout: 30_000,
         },
       },
     ],

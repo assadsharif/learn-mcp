@@ -1,4 +1,4 @@
-Live /mcp URL: not deployed yet
+Live /mcp URL: https://learn-mcp-step-08.asadsharif.workers.dev/mcp
 
 # Step 08: Search by Meaning with pgvector
 
@@ -92,3 +92,97 @@ Copied from step 07 at `step-07-done` (commit bd0b9a8): 85 source and config fil
 - Asked for 900g, 10kg, 5kg. Meaning, words (Postgres full-text) and hybrid (reciprocal rank fusion) all put the right size first, 3/3, never a wrong size above a right one.
 - But meaning **shows wrong sizes** after the right one (5 in total, e.g. Sugar 1kg at 0.52 for "900g pack", above the 0.48 product threshold). Words showed 2, hybrid 5.
 - **Hybrid not added:** it scored the same as meaning alone and didn't remove a single wrong-size result. If exact codes matter for a client, the better fix is a real SKU column with an exact-match filter, not fusion.
+
+## Instruction 8: vector index and cost (Claude did the code and measurements)
+
+**EXPLAIN at today's size** (`npm run explain:search -- <id>`, step-08-dev, read-only): 15 passages for the company. Postgres finds them through the primary key (`org_id` is its first column), then a top-N heapsort by distance. 0.2 ms, no vector index involved.
+- Note: on Neon the owner can't `SET ROLE stockroom_app`, so this EXPLAIN runs as the owner (no RLS filter in the plan). The Docker benchmark runs as stockroom_app.
+
+**Migration 010:** HNSW indexes (`vector_cosine_ops`) on `policy_passages.embedding` and `products.description_embedding`.
+
+**When it starts to matter** (`npm run bench:index`, Docker only, random 1,024-number vectors, two companies of equal size, as stockroom_app):
+
+| Passages per company | Exact (no index) | Planner's choice with HNSW | Index build |
+|---|---|---|---|
+| 1,000 | 18 ms | HNSW, 2.6 ms | 4.5 s |
+| 10,000 | 183 ms | seq scan, 190 ms (planner judged HNSW not worth it) | 77 s |
+| 50,000 | 1,151 ms | HNSW, 33 ms | 462 s |
+
+- **Rule of thumb from this:** below about a thousand passages per company, the index changes nothing a user notices. From tens of thousands, exact search takes over a second and the index is about 35x faster.
+- **HNSW is approximate.** At 50k, default `ef_search` 40: same first result as exact search 8/10. With `ef_search` 200 the planner went back to the exact scan (10/10).
+- **Build cost:** with the default 64 MB `maintenance_work_mem`, the 20k-row build took 200 s; at 1 GB, 77 s. A big build on production would need more memory and `CREATE INDEX CONCURRENTLY`.
+- **Filter pitfall, measured:** a company with 15 rules in a 100,000-row table, HNSW forced, got **1 result instead of 3** without iterative scan, and 3 with it. The searches now `SET LOCAL hnsw.iterative_scan = strict_order` (pgvector 0.8.7 on Neon dev, 1.0.0 in Docker).
+- The small-company numbers came from a probe run with the same settings the fixed benchmark script now uses; the script itself was not re-run after that fix.
+
+**Storage per 1,000 passages** (measured at 100,000): table with TOAST **5.5 MB**, HNSW index **7.8 MB**, so about **13 MB** together. A `vector(1024)` is 4 bytes per number plus 8 bytes of header: 4,104 bytes. Neon's free plan has 0.5 GB per project, so roughly 35,000 passages with the index.
+
+**Workers AI cost** (bge-m3: $0.012 per million input tokens, 1,075 neurons per million tokens; 10,000 free neurons a day; pricing page checked 2026-12-11):
+- Our rules average 83 characters, about 25 tokens. 1,000 passages ≈ 25,000 tokens ≈ **$0.0003** and about 27 neurons, well inside the free daily allowance.
+- Even at the 1,000-character rule limit (about 250 tokens), 1,000 passages ≈ $0.003.
+- Each search embeds its question too: 1,000 questions of about 15 tokens ≈ $0.0002.
+- Storage, not embedding, is the cost that grows.
+
+### Deploy (instruction 8)
+
+- **Production database:** after my OK, Claude applied 008, 009 and 010 to both production `step-08` branches (`ep-raspy-mouse`, `ep-dawn-sound`) and ran the role check on both (PASS). `auth:migrate:remote` had nothing to apply: the D1 tables were already there, with 0 users.
+- **The secret couldn't be set first:** `cf workers secrets update BETTER_AUTH_SECRET` can't attach a secret to a Worker that doesn't exist yet, and `cf deploy` then refused: "required secrets have not been set". The fix was to supply it with the first deploy:
+  - generate it straight into a git-ignored `.dev.vars.step-08-secrets` (never shown on screen);
+  - run `npx cf deploy --secrets-file .dev.vars.step-08-secrets`;
+  - delete the file.
+- **Who deployed:** Claude's `npm run deploy` was blocked by this machine's permission settings, so I ran the deploy myself.
+- **Production companies** (I signed up both users; Claude read the IDs from D1, then set the tiers, seeded and embedded after my OK):
+  - A: `Zj2noMbCaSBWGu4N6k3UwXzlF5INDXVs`, shared, company-a policies (15% limit).
+  - B: `ng7AGoSHDK1mVJegJt4cvHlNMwkUN5d1`, dedicated through `HYPERDRIVE_TENANT_ENTERPRISE`, company-b policies (10% limit).
+  - Each has the demo sales, 3 documents, 15 passages and 10 product embeddings, all with bge-m3.
+- **Retrieval eval against production** (read-only): 10/10 found in top three, 2/2 correct abstentions, the same as dev.
+- Live `/mcp`: https://learn-mcp-step-08.asadsharif.workers.dev/mcp
+
+### Client tests (I ran them by hand; Claude read the screenshots and wrote this section)
+
+**Claude, as user A (Alpha Traders, shared, 15%): `claude.png`. Passed.**
+1. *"A shopkeeper wants a big cut on a large order…"*: it called the policy search and answered **15%** maximum, citing (Discounts, line 3), (Discounts, line 5) and (Discounts, line 1). It also mentioned the bulk rule (up to 10% for 100+ units, inside the 15% cap) and the 5% a rep may give without asking.
+2. *"Do we deliver free if the order is above 50,000 rupees?"*, asked twice: it **abstained** both times. It said the policies don't cover delivery and to ask a manager. The second time it searched with different words and still found nothing. It noted the only nearby rule was the credit-terms cap, and didn't make up a delivery rule.
+3. *"I need something for making chai every morning…"*: `find_products` returned **Black Tea 900g first**, then Sugar 1kg, by meaning (no product name in the question).
+
+**ChatGPT, meant to be user B (Bravo Distributors, dedicated, 10%): `chatgpt.png`. Not passed: the screenshot shows no call to the Stockroom server.**
+- To the discount question it said it *"can't confirm your exact discount limit from the available company policy"* and asked me to share the policy. Company B's discount rule exists and the server would have cited 10%.
+- It turned down the delivery question too, but in its own words, with no tool call shown.
+- For chai it said it *"doesn't currently have your company's product catalogue"*. B has the same 10 products, with embeddings.
+- So these answers came from ChatGPT on its own, not from my server. The "abstention" here doesn't count as evidence. The likely cause is that the connector wasn't switched on in that chat. To redo:
+  - start a new chat;
+  - turn on the Stockroom step 08 connector for it;
+  - confirm a tool call appears and the answer cites "(Discounts, line 3)" with **10%**.
+
+**Not done yet in either client:** prompt 4, the same maximum-discount question as A and as B, each getting its own rule (15% vs 10%). Needed before I tag.
+
+**ChatGPT retry (18:25): still not working, and not because of my server's sign-in.**
+- In a new chat, with `@Bravo Distributors` selected, ChatGPT replied: "I'm unable to access Bravo Distributors' actions in this chat right now". It made no tool call.
+- Claude checked the D1 sign-in database, read-only. ChatGPT's client (`https://chatgpt.com/oauth/client.json`) completed OAuth for user B at 18:01: consent recorded, refresh token issued, not revoked. So sign-in works for ChatGPT; it's the use of the tools in chat that fails.
+- My account is on **ChatGPT Free**. In steps 04 to 07 Free couldn't even add a custom connector. Now it can add and sign in, but can't use the actions. That's probably still the plan limit, not proven.
+- **Result:** the ChatGPT client test is **not passed**, and the screenshot shows the failure, not a working answer. Company B's answers will be shown in Claude instead.
+
+**ChatGPT, third try (18:30): passed, as user B (Bravo Distributors, dedicated). The new `chatgpt.png` replaces the failed one.**
+- Before this try I looked at the plugin's page: connected as my Bravo account, to the step 08 URL. Then I retried.
+- *"A shopkeeper wants a big cut on a large order…"*: **10%** maximum, 3% without approval, above 3% up to 10% needs a manager. Source "Discounts policy, lines 2–3". These are exactly company B's rules 1 to 3.
+- *Free delivery above Rs. 50,000*: **abstained**: "couldn't find a company policy confirming free delivery… confirm with your manager".
+- *Chai*: **Black Tea 900g** as "Best match", then Sugar 1kg, with the catalogue prices (Rs. 1,380 and Rs. 150).
+  - **Caution:** ChatGPT added product pictures, including a real tea brand's packet. My server returns no images, so ChatGPT made those up. A client demo should say the pictures aren't Stockroom's.
+- *"What is the maximum discount a sales rep can give, and who must approve anything above it?"*: 3% alone, manager up to 10%, nothing above 10%. Source "Discounts, lines 1–3".
+
+**Same question, two companies (prompt 4): passed.** The identical prompt *"A shopkeeper wants a big cut on a large order. What's the most I'm allowed to knock off?"* got:
+- in Claude as company A: **15%**, citing (Discounts, line 3);
+- in ChatGPT as company B: **10%**, citing Discounts lines 2–3.
+
+Neither mentioned the other company's limit. The earlier ChatGPT failures (no tool calls) are kept above as they happened.
+
+## Project defence
+
+Video (step 08): https://drive.google.com/file/d/1-b-7uOjjSvPPymwJbnFcI9h22XTrFGDU/view?usp=sharing
+
+## Reflection
+
+**What I learned:** I learned how to build a production-ready multi-tenant MCP server with semantic search using pgvector, embeddings, Cloudflare Workers, and Neon PostgreSQL. I also learned how authentication, role-based permissions, and Row-Level Security protect company data.
+
+**What was difficult and how I handled it:** The most difficult part was configuring separate shared and dedicated database connections while ensuring tenant isolation. I handled it by checking database roles, testing both companies independently, and verifying that Company A's 15% discount policy never leaked into Company B's 10% policy.
+
+**What I will learn next on my own:** I will explore advanced semantic retrieval, improve evaluation coverage with larger datasets, and learn more about production monitoring, performance optimization, and secure MCP architecture.

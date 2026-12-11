@@ -50,6 +50,26 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
 // `threshold` defaults to the model's own; the retrieval eval passes 0 to see
 // the raw top three, then tries each candidate threshold on them. The tool
 // never passes one.
+// When Postgres uses the HNSW index (migration 010), it walks the graph and
+// applies our WHERE org_id = ... filter AFTER. Without iterative scans, a
+// company that is a small part of a big table can get fewer than three
+// results (measured: 1 instead of 3, see NOTES.md). strict_order keeps
+// walking until enough rows pass the filter, in exact distance order.
+// SET LOCAL: only for the caller's transaction (forTenant opens one).
+async function useIterativeScan(db: Client): Promise<void> {
+  await db.query("SET LOCAL hnsw.iterative_scan = strict_order");
+}
+
+// The search query on its own, so scripts/explain-search.ts can EXPLAIN the
+// exact SQL the tool runs. $1 company, $2 question vector, $3 model, $4 limit.
+export const POLICY_SEARCH_SQL = `SELECT p.document_id AS document, d.title, p.line, p.content AS text,
+            (1 - (p.embedding <=> $2::vector))::float8 AS similarity
+     FROM policy_passages p
+     JOIN policy_documents d ON (d.org_id, d.document_id) = (p.org_id, p.document_id)
+     WHERE p.org_id = $1 AND p.embedding_model = $3
+     ORDER BY p.embedding <=> $2::vector, p.document_id, p.line
+     LIMIT $4`;
+
 export async function searchPolicies(
   db: Client,
   orgId: string,
@@ -57,14 +77,9 @@ export async function searchPolicies(
   model: string,
   threshold: number = thresholdsFor(model).policy,
 ): Promise<PolicySearchResult> {
+  await useIterativeScan(db);
   const { rows } = await db.query<{ document: string; title: string; line: number; text: string; similarity: number }>(
-    `SELECT p.document_id AS document, d.title, p.line, p.content AS text,
-            (1 - (p.embedding <=> $2::vector))::float8 AS similarity
-     FROM policy_passages p
-     JOIN policy_documents d ON (d.org_id, d.document_id) = (p.org_id, p.document_id)
-     WHERE p.org_id = $1 AND p.embedding_model = $3
-     ORDER BY p.embedding <=> $2::vector, p.document_id, p.line
-     LIMIT $4`,
+    POLICY_SEARCH_SQL,
     [orgId, toPgVector(question), model, POLICY_RESULTS],
   );
   const hits = rows.map((r) => ({ ...r, similarity: round3(r.similarity) }));
@@ -102,6 +117,7 @@ export async function findProducts(
   limit: number,
   threshold: number = thresholdsFor(model).product, // the evals pass 0 to see the raw order
 ): Promise<ProductSearchResult> {
+  await useIterativeScan(db);
   const { rows } = await db.query<ProductHit>(
     `SELECT p.name AS product, c.name AS category, p.list_price::float8 AS "listPrice", p.description,
             (1 - (p.description_embedding <=> $2::vector))::float8 AS similarity

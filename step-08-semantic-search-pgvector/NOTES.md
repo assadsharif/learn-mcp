@@ -74,3 +74,21 @@ Copied from step 07 at `step-07-done` (commit bd0b9a8): 85 source and config fil
 
 - **Who did what:** Claude wrote migration 008, the embedding code, the sample policies and the tests, ran `db:migrate:all:dev` (008 on both `step-08-dev` branches, after my OK) and ran `npm run embed` on the dev branches only. I checked the branch hosts (`ep-dry-lake`, `ep-empty-feather`) in Neon, created the Workers AI token from the dashboard template (Workers AI Read and Edit only) and saved it in the git-ignored `.dev.vars.workers-ai`. My file first landed in a nested `step-08-semantic-search-pgvector/` folder, so the script saw an empty file; Claude moved it to the step folder and removed the empty nested folder. Production branches were not touched.
 - **Result:** both dev companies (step 7's IDs, because step 08's auth database has no companies until I sign in) got 3 documents, 15 passages and 10 product descriptions with `@cf/baai/bge-m3`. The first run embedded 0 product descriptions, because these companies were seeded before migration 008; Claude added a copy of the demo's descriptions to the embed script and re-ran it. Re-run `npm run embed` for the new company IDs after the first step-08 sign-in. Tests: 609 of 609 passed, typecheck clean.
+## Instruction 7: measuring retrieval (Claude did the code and runs; Asad chose CI scope and product-code approach)
+
+**Question set:** `evals/retrieval.json`, 12 questions (per company: 5 the policies answer, 1 off-topic), worded like a salesperson, not copied from the rules.
+
+**Real model** (`npm run eval:retrieval -- a=<id> b=<id>`, bge-m3 on both dev branches, read-only, 2026-12-11):
+- At threshold 0.60: **found in top three 10/10, correct abstentions 2/2**, wrong abstentions 0, first place 10/10.
+- Sweep: 0.50 to 0.62 all give 10/10 and 2/2; from 0.64 a3 ("crushed carton", best 0.638) wrongly abstains.
+- Off-topic best scores: 0.425 (warehouse hours) and 0.478 (accounting software). In instruction 5, "free delivery" scored 0.554 and must abstain.
+- **Threshold kept at 0.60:** it sits between the highest score that must abstain (0.554) and the lowest that must answer (0.638). Margins are thin (about 0.04 to 0.05 either side), so re-run the eval whenever policies or the model change.
+
+**CI:** `.github/workflows/step-08.yml` (first workflow in the fork) runs typecheck and the full suite on Docker with the test embedder, no secrets. `test/node/retrieval-eval.test.ts` fails if either number drops below `evals/baseline.json`.
+- Test embedder: 9/10 and 2/2. It misses a3 because "crushed carton" shares no word with "damaged".
+- Proved the gate: raising the baseline to 10 made the test fail ("expected 9 to be greater than or equal to 10").
+
+**Search by words vs meaning** (`npm run eval:product-codes -- <id>`, `evals/product-codes.json`; products have no SKU, so sizes in names act as codes):
+- Asked for 900g, 10kg, 5kg. Meaning, words (Postgres full-text) and hybrid (reciprocal rank fusion) all put the right size first, 3/3, never a wrong size above a right one.
+- But meaning **shows wrong sizes** after the right one (5 in total, e.g. Sugar 1kg at 0.52 for "900g pack", above the 0.48 product threshold). Words showed 2, hybrid 5.
+- **Hybrid not added:** it scored the same as meaning alone and didn't remove a single wrong-size result. If exact codes matter for a client, the better fix is a real SKU column with an exact-match filter, not fusion.

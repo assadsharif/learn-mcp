@@ -1,0 +1,43 @@
+# Step 08 in CI: typecheck and every test, including the retrieval question
+# set (test/node/retrieval-eval.test.ts), which fails if "found in the top
+# three" or "correct abstentions" drops below evals/baseline.json.
+#
+# It needs no secrets and no Cloudflare login: the tests use a throwaway
+# Postgres with pgvector in Docker, local bindings only, and the
+# deterministic test embedder instead of Workers AI.
+name: step-08
+
+on:
+  push:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08.yml"
+  pull_request:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: step-08-semantic-search-pgvector
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-08-semantic-search-pgvector/package-lock.json
+      - run: npm ci
+      # The same pgvector/pgvector:pg18 container the tests use locally.
+      - run: npm run db:test:up
+      - run: npm run typecheck
+      - run: npm test
+      - if: always()
+        run: npm run db:test:down

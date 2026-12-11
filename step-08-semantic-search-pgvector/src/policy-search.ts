@@ -47,8 +47,16 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
 // The three nearest rules for this company, then keep only those at or above
 // the threshold. If none is left, the search ABSTAINS: it returns nothing,
 // rather than the closest rule, because "closest" is not "covered".
-export async function searchPolicies(db: Client, orgId: string, question: number[], model: string): Promise<PolicySearchResult> {
-  const threshold = thresholdsFor(model).policy;
+// `threshold` defaults to the model's own; the retrieval eval passes 0 to see
+// the raw top three, then tries each candidate threshold on them. The tool
+// never passes one.
+export async function searchPolicies(
+  db: Client,
+  orgId: string,
+  question: number[],
+  model: string,
+  threshold: number = thresholdsFor(model).policy,
+): Promise<PolicySearchResult> {
   const { rows } = await db.query<{ document: string; title: string; line: number; text: string; similarity: number }>(
     `SELECT p.document_id AS document, d.title, p.line, p.content AS text,
             (1 - (p.embedding <=> $2::vector))::float8 AS similarity
@@ -92,8 +100,8 @@ export async function findProducts(
   description: number[],
   model: string,
   limit: number,
+  threshold: number = thresholdsFor(model).product, // the evals pass 0 to see the raw order
 ): Promise<ProductSearchResult> {
-  const threshold = thresholdsFor(model).product;
   const { rows } = await db.query<ProductHit>(
     `SELECT p.name AS product, c.name AS category, p.list_price::float8 AS "listPrice", p.description,
             (1 - (p.description_embedding <=> $2::vector))::float8 AS similarity

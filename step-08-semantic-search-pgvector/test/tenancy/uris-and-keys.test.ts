@@ -1,6 +1,7 @@
 // Cross-tenant attempts through resource and prompt URIs, Workers KV keys
 // and list_orders' page cursor (step 07, instruction 7).
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
+import { worker } from "../worker";
 import { beforeAll, describe, expect, it } from "vitest";
 import { tenantKey } from "../../src/tenant-context";
 import { callTool, textOf } from "../mcp";
@@ -16,7 +17,7 @@ beforeAll(async () => {
 // One JSON-RPC request to /mcp as A, returning the HTTP status and body, so a
 // refusal (an HTTP error or a JSON-RPC error) shows whichever way it comes.
 async function raw(token: string, method: string, params: Record<string, unknown>): Promise<{ status: number; body: string }> {
-  const response = await exports.default.fetch(
+  const response = await worker.fetch(
     new Request(MCP_URL, {
       method: "POST",
       headers: {

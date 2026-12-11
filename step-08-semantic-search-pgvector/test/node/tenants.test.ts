@@ -147,15 +147,19 @@ describe("no tool knows which tier it is using", () => {
   });
 });
 
-describe("wrangler.jsonc: every company database has its own Hyperdrive config", () => {
+describe("cloudflare.config.ts: every company database has its own Hyperdrive config", () => {
   // In instruction 4 the shared binding was briefly given the enterprise
   // config's id, which would have sent every shared company to the enterprise
   // database once deployed. The tests use local connection strings, so only
-  // reading the config itself can catch that.
+  // reading the config itself can catch that. We read it as text (importing
+  // it would also pull in src/index.ts as a "cf-worker" module, which Node
+  // can't load).
   it("gives each HYPERDRIVE* binding a different id", () => {
-    const config = readFileSync("wrangler.jsonc", "utf8");
-    const bindings = [...config.matchAll(/"binding":\s*"(HYPERDRIVE[A-Z_]*)",\s*"id":\s*"([0-9a-f]{32})"/g)].map((m) => ({ binding: m[1], id: m[2] }));
+    const config = readFileSync("cloudflare.config.ts", "utf8");
+    const bindings = [...config.matchAll(/(HYPERDRIVE[A-Z_]*):\s*bindings\.hyperdrive\(\{\s*id:\s*"([^"]*)"/g)].map((m) => ({ binding: m[1], id: m[2] }));
     expect(bindings.map((b) => b.binding)).toEqual(["HYPERDRIVE", "HYPERDRIVE_TENANT_ENTERPRISE"]);
+    // A real Hyperdrive id is 32 hex characters, so a TODO placeholder fails here.
+    for (const b of bindings) expect(b.id, b.binding).toMatch(/^[0-9a-f]{32}$/);
     expect(new Set(bindings.map((b) => b.id)).size).toBe(bindings.length);
   });
 });

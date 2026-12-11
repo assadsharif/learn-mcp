@@ -1,10 +1,11 @@
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
+import { worker } from "./worker";
 import { beforeAll, describe, expect, it } from "vitest";
 import { MCP_URL, ORIGIN, connectNewUser, type Connected } from "./oauth";
 
 // One harmless MCP request (tools/list) with an optional bearer token.
 function listTools(token?: string): Promise<Response> {
-  return exports.default.fetch(
+  return worker.fetch(
     new Request(MCP_URL, {
       method: "POST",
       headers: {
@@ -34,7 +35,7 @@ function listTools(token?: string): Promise<Response> {
 
 describe("discovery", () => {
   it("publishes protected-resource metadata pointing at our auth server", async () => {
-    const res = await exports.default.fetch(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`);
+    const res = await worker.fetch(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`);
     expect(res.status).toBe(200);
     const meta = (await res.json()) as { resource: string; authorization_servers: string[] };
     expect(meta.resource).toBe(MCP_URL);
@@ -42,7 +43,7 @@ describe("discovery", () => {
   });
 
   it("advertises Client ID Metadata Documents", async () => {
-    const res = await exports.default.fetch(`${ORIGIN}/.well-known/oauth-authorization-server/api/auth`);
+    const res = await worker.fetch(`${ORIGIN}/.well-known/oauth-authorization-server/api/auth`);
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ client_id_metadata_document_supported: true });
   });

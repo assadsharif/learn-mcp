@@ -6,7 +6,7 @@
 // The test client registers with Dynamic Client Registration (our fallback)
 // because CIMD would need to fetch a public HTTPS metadata document.
 
-import { exports } from "cloudflare:workers";
+import { worker } from "./worker";
 import { setTier } from "../scripts/tenant-registry.ts";
 import { withOwnerDb } from "./owner-db";
 
@@ -22,7 +22,7 @@ export async function call(path: string, init: RequestInit & { cookie?: string }
   // Better Auth refuses cross-site POSTs; a browser on our own page sends this Origin.
   headers.set("origin", ORIGIN);
   if (init.cookie) headers.set("cookie", init.cookie);
-  return exports.default.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers, redirect: "manual" }));
+  return worker.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers, redirect: "manual" }));
 }
 
 // "name=value" pairs from every Set-Cookie header, ready for a Cookie header.

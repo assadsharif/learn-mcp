@@ -1,6 +1,7 @@
 // Switching to a company the user doesn't belong to, and access after
 // removal or demotion (step 07, instruction 7).
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
+import { worker } from "../worker";
 import { beforeAll, describe, expect, it } from "vitest";
 import { callTool, textOf } from "../mcp";
 import { MCP_URL, claimsOf, connect, postAs, tokenFor } from "../oauth";
@@ -14,7 +15,7 @@ beforeAll(async () => {
 
 // /mcp as a raw Response, so a refusal's HTTP status shows.
 function rawCall(token: string): Promise<Response> {
-  return exports.default.fetch(
+  return worker.fetch(
     new Request(MCP_URL, {
       method: "POST",
       headers: {

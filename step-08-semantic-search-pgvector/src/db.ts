@@ -94,7 +94,7 @@ export async function lookupRoute(orgId: string): Promise<RouteLookup> {
 }
 
 // The binding's object from the Worker's env. Env is typed from
-// wrangler.jsonc, but a dedicated binding is picked by NAME at run time, so we
+// cloudflare.config.ts, but a dedicated binding is picked by NAME at run time, so we
 // read env as a plain record and check the shape ourselves.
 function hyperdriveConnectionString(binding: string): string | null {
   const value = (env as unknown as Record<string, unknown>)[binding];

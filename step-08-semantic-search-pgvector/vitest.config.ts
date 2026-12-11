@@ -6,7 +6,7 @@ import { TEST_APP_URL, TEST_DB_URL, TEST_DEDICATED_APP_URL, TEST_DEDICATED_DB_UR
 // runtime by test/apply-migrations.ts before the tests run.
 const migrations = await readD1Migrations("./migrations");
 
-// The plugin reads wrangler.jsonc, sees the HYPERDRIVE binding and refuses to
+// The plugin reads cloudflare.config.ts, sees the HYPERDRIVE binding and refuses to
 // start without a local connection string for it. In tests that string is
 // the Docker test database AS stockroom_app (a test-only password that opens
 // nothing but the local container), so every test exercises the same
@@ -19,10 +19,15 @@ process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_ENTE
 
 export default defineConfig({
   // pg finds its Workers socket in pg-cloudflare, which only exports it under
-  // the "workerd" package condition. Wrangler's bundler (dev and deploy) uses
-  // that condition already. In tests, the Workers runtime asks this Vitest
-  // server to resolve packages, so it must use the same conditions, or pg
-  // gets an empty stub ("CloudflareSocket is not a constructor").
+  // the "workerd" package condition. Cloudflare's Vite plugin (cf dev and
+  // cf deploy) uses that condition already. In tests, the Workers runtime asks
+  // this Vitest server to resolve packages, so it must use the same
+  // conditions, or pg gets an empty stub ("CloudflareSocket is not a constructor").
+  resolve: {
+    // The same zod/v4 -> zod alias as vite.config.ts (see the reason there).
+    // This file replaces vite.config.ts for Vitest, so the alias is repeated.
+    alias: [{ find: /^zod\/v4$/, replacement: "zod" }],
+  },
   ssr: {
     resolve: {
       conditions: ["workerd", "worker", "module", "browser"],
@@ -36,10 +41,12 @@ export default defineConfig({
     projects: [
       {
         // The server's tests, inside the real Workers runtime (workerd),
-        // using the same wrangler config as `wrangler dev` and `wrangler deploy`.
+        // using the same cloudflare.config.ts as `cf dev` and `cf deploy`.
         plugins: [
           cloudflareTest({
-            wrangler: { configPath: "./wrangler.jsonc" },
+            config: true,
+            // Tests never reach a real Cloudflare resource: every binding is local.
+            remoteBindings: false,
             miniflare: {
               bindings: {
                 TEST_MIGRATIONS: migrations,

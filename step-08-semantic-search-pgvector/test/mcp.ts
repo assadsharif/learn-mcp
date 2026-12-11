@@ -1,6 +1,6 @@
 // A tiny MCP client for the tests: one JSON-RPC call to /mcp, as a signed-in
 // user, with the 2026-07-28 headers and _meta a real client sends.
-import { exports } from "cloudflare:workers";
+import { worker } from "./worker";
 import { expect } from "vitest";
 import { MCP_URL } from "./oauth";
 
@@ -15,7 +15,7 @@ export type Reply = {
 };
 
 export async function rpc(token: string, method: string, params: Record<string, unknown>, name?: string): Promise<Reply> {
-  const response = await exports.default.fetch(
+  const response = await worker.fetch(
     new Request(MCP_URL, {
       method: "POST",
       headers: {

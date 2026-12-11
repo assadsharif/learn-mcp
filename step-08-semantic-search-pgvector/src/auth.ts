@@ -89,7 +89,7 @@ async function isMember(userId: string, orgId: string): Promise<boolean> {
 // connection they make speaks for it.
 
 // The IdP origins this server may talk to, from SSO_IDP_ORIGINS in
-// wrangler.jsonc (comma-separated, e.g. "https://acme.okta.com"). The SSO
+// cloudflare.config.ts (comma-separated, e.g. "https://acme.okta.com"). The SSO
 // plugin refuses to fetch from any other origin, so an IdP must be vetted and
 // listed here before a company can link it. Empty means SSO is off.
 export const SSO_IDP_ORIGINS = (env.SSO_IDP_ORIGINS ?? "")

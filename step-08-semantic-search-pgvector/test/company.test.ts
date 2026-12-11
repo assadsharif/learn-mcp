@@ -9,7 +9,8 @@
 //   bob    invited to alice's company by email, accepts once verified
 //   carol  signed in with another email: can't take bob's invitation
 //   erin   invited, but the invitation has expired
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
+import { worker } from "./worker";
 import { beforeAll, describe, expect, it } from "vitest";
 import { inTenantTransaction } from "../src/tenant";
 import { callTool, rpc, textOf } from "./mcp";
@@ -35,7 +36,7 @@ const settingsOf = async (token: string) => (await callTool(token, "get_company_
 
 // /mcp as a raw Response, so a refusal's HTTP status shows.
 function rawList(token: string): Promise<Response> {
-  return exports.default.fetch(
+  return worker.fetch(
     new Request(MCP_URL, {
       method: "POST",
       headers: {
@@ -214,7 +215,7 @@ describe("invitations", () => {
   });
 
   it("serves the accept page", async () => {
-    const page = await exports.default.fetch(bobLink);
+    const page = await worker.fetch(bobLink);
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("Accept invitation");
   });
@@ -276,7 +277,7 @@ describe("invitations", () => {
     });
 
     it("serves the picker page", async () => {
-      const page = await exports.default.fetch("http://localhost:8787/select-company");
+      const page = await worker.fetch("http://localhost:8787/select-company");
       expect(page.status).toBe(200);
       expect(await page.text()).toContain("Which company should this app work in?");
     });

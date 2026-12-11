@@ -13,7 +13,7 @@
 //          order for her company is planted in the SHARED database.
 // Each must see her own sales and never her decoy, which proves which
 // database each call reached, while the tools themselves don't know.
-import { exports } from "cloudflare:workers";
+import { worker } from "./worker";
 import type { Client } from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { seedCompany } from "../scripts/seed.ts";
@@ -50,7 +50,7 @@ async function hasOrder(db: Client, org: string, orderNumber: string): Promise<b
 
 // One /mcp call that returns the raw Response, so a refusal's status shows.
 function rawList(token: string): Promise<Response> {
-  return exports.default.fetch(
+  return worker.fetch(
     new Request(MCP_URL, {
       method: "POST",
       headers: {
@@ -136,7 +136,7 @@ describe("the router fails closed", () => {
     const finn = await connectNewUser("finn.router@example.test", MCP_URL, { registerCompany: false });
     await withOwnerDb((db) => plantDecoy(db, finn.orgId, "DECOY-FINN-SHARED"));
     // Passes the table's CHECK (the name has the right shape) but no such
-    // binding exists in wrangler.jsonc.
+    // binding exists in cloudflare.config.ts.
     await registerTenant(finn.orgId, "dedicated", "HYPERDRIVE_TENANT_GHOST");
     const res = await rawList(finn.accessToken);
     expect(res.status).toBe(503);

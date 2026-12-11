@@ -7,7 +7,8 @@
 //   dave   a plain member of ALICE's company (added to it, then given a
 //          token for alice's company)
 
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
+import { worker } from "./worker";
 import { beforeAll, describe, expect, it } from "vitest";
 import { MCP_URL, connectNewUser, tokenFor, type Connected } from "./oauth";
 
@@ -21,7 +22,7 @@ type Reply = {
 };
 
 async function rpc(token: string, method: string, params: Record<string, unknown>, name?: string): Promise<Reply> {
-  const response = await exports.default.fetch(
+  const response = await worker.fetch(
     new Request(MCP_URL, {
       method: "POST",
       headers: {

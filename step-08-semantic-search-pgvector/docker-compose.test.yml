@@ -1,0 +1,23 @@
+# The test database: a throwaway Postgres that only the test run uses.
+# Same major version as the Neon project (PostgreSQL 18), so SQL that works
+# here works there. Start it with `npm run db:test:up`.
+#
+# The user and password below are NOT secrets: they only open this local
+# container, which listens on 127.0.0.1 (this computer) and nowhere else.
+# Each test run drops and recreates the step08_test database, so nothing in
+# it is meant to last.
+services:
+  postgres:
+    image: postgres:18
+    container_name: learn-mcp-step08-testdb
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:54332:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

@@ -48,9 +48,10 @@ export default defineConfig({
 			// Business data lives in Neon Postgres, reached ONLY through Hyperdrive,
 			// as the least-privilege role stockroom_app, with query caching OFF (a
 			// cache keyed on the SQL text doesn't know which company asked).
-			// Step 08 shares nothing with step 07 (no ids yet: Asad creates these and
-			// gives Claude only the ids):
-			//   learn-mcp-step-08-prod  -> Neon branch step-08 (made from step-07),
+			// Step 08 shares nothing with step 07 (Asad created these and gave Claude
+			// only the ids):
+			//   learn-mcp-step-08-prod (0ae6987ee854404e935605c7ed0db53d)
+			//     -> Neon project learn-mcp-step-05, branch step-08 (made from step-07),
 			//     as stockroom_app, caching disabled. The deployed Worker uses this.
 			// Created by you, because its request holds a password: see
 			// docs/cloudflare-cli-with-your-agent.md (Hyperdrive section).
@@ -59,20 +60,20 @@ export default defineConfig({
 			// (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE).
 			// Never put a dev.connectionString here.
 			HYPERDRIVE: bindings.hyperdrive({
-				id: "TODO-step-08-prod-hyperdrive-id",
+				id: "0ae6987ee854404e935605c7ed0db53d",
 			}),
 			// The enterprise tier (TENANCY.md): a company with its own Neon database
 			// gets its own binding, named HYPERDRIVE_TENANT_<NAME>. The tenants table
 			// (migration 006) says which company uses which; only the tenant router
 			// in src/db.ts reads it.
-			//   learn-mcp-step-08-enterprise-prod  -> Neon project
+			//   learn-mcp-step-08-enterprise-prod (5caf271d1d784fe7ae7de760edba96de) -> Neon project
 			//     learn-mcp-step-07-enterprise, branch step-08 (made from production),
 			//     as stockroom_app, caching disabled.
 			// Locally, the dev server reads its string from .env:
 			// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_ENTERPRISE
 			// (the enterprise project's step-08-dev branch).
 			HYPERDRIVE_TENANT_ENTERPRISE: bindings.hyperdrive({
-				id: "TODO-step-08-enterprise-prod-hyperdrive-id",
+				id: "5caf271d1d784fe7ae7de760edba96de",
 			}),
 
 			// A short-lived copy of each company's settings (step 07, instruction 5).

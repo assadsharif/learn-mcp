@@ -57,6 +57,10 @@ export default defineConfig({
                 // The fake identity provider in test/fake-idp.ts (it answers
                 // only inside the test run; nothing leaves the machine).
                 SSO_IDP_ORIGINS: "https://idp.acme-sso.example",
+                // The deterministic test embedder (src/embedding.ts), never
+                // Workers AI: with remoteBindings off, a real AI call couldn't
+                // be made anyway, and CI has no Cloudflare login.
+                EMBEDDER: "test",
                 // Test-only: the owner connection, for seeding (test/owner-db.ts).
                 TEST_OWNER_DB_URL: TEST_DB_URL,
                 TEST_DEDICATED_OWNER_DB_URL: TEST_DEDICATED_DB_URL,

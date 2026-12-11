@@ -84,6 +84,17 @@ export default defineConfig({
 			SETTINGS_CACHE: bindings.kv({
 				id: "5f648c072e504cb88cc5a8cee729cb73",
 			}),
+
+			// Workers AI (step 08, instruction 4): turns a question or a policy
+			// rule into a vector with @cf/baai/bge-m3 (1,024 numbers). Only
+			// src/embed.ts calls it. The binding is the permission, so the Worker
+			// holds no API key. `cf dev` sends these calls to Cloudflare (Workers
+			// AI has no local copy); the tests never do (EMBEDDER = "test" there).
+			AI: bindings.ai(),
+			// Which embedder src/embed.ts uses: "bge-m3" (real) or "test" (the
+			// deterministic stand-in in src/embedding.ts). vitest.config.ts sets
+			// "test", so unit tests and CI need no network and no login.
+			EMBEDDER: bindings.text("bge-m3"),
 		},
 	},
 });

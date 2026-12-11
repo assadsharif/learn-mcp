@@ -41,3 +41,10 @@ BETTER_AUTH_SECRET=replace-me-with-a-long-random-secret
 #
 # The owner strings are read only by the npm db:* scripts (node --env-file),
 # never by the Worker.
+#
+# .dev.vars.workers-ai  (npm run embed: bge-m3 through Workers AI's REST API)
+#   WORKERS_AI_ACCOUNT_ID=your-32-character-cloudflare-account-id
+#   WORKERS_AI_API_TOKEN=a-token-with-ONLY-the-Workers-AI-permission
+#   Not named CLOUDFLARE_API_TOKEN and not in .env, on purpose: cf uses a
+#   CLOUDFLARE_API_TOKEN it finds for deploys too. The deployed Worker needs
+#   no token at all: it reaches Workers AI through its AI binding.

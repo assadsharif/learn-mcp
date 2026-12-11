@@ -26,6 +26,7 @@
     "db:seed:step-08": "node --env-file=.dev.vars.step-08 scripts/seed-my-company.ts",
     "db:seed:enterprise-dev": "node --env-file=.dev.vars.step-08-enterprise-dev scripts/seed-my-company.ts",
     "db:seed:enterprise": "node --env-file=.dev.vars.step-08-enterprise scripts/seed-my-company.ts",
+    "embed": "node scripts/embed.ts --shared .dev.vars.step-08-dev --dedicated HYPERDRIVE_TENANT_ENTERPRISE=.dev.vars.step-08-enterprise-dev",
     "db:test:up": "docker compose -f docker-compose.test.yml up -d --wait",
     "db:test:down": "docker compose -f docker-compose.test.yml down"
   },

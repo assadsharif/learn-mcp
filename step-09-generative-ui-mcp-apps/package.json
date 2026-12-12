@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cf dev",
-    "deploy": "cf deploy",
-    "typecheck": "cf workers types && tsc",
-    "test": "vitest run",
+    "build:widgets": "node scripts/build-widgets.ts",
+    "dev": "npm run build:widgets && cf dev",
+    "deploy": "npm run build:widgets && cf deploy",
+    "typecheck": "npm run build:widgets && cf workers types && tsc && tsc -p tsconfig.widgets.json",
+    "test": "npm run build:widgets && vitest run",
     "auth:generate": "auth generate --config scripts/auth-schema.config.ts",
     "auth:migrate:local": "cf d1 migrations apply f8583da0-8be2-4bdd-a4e2-b214a742d9cc --dir migrations --local",
     "auth:migrate:remote": "cf d1 migrations apply f8583da0-8be2-4bdd-a4e2-b214a742d9cc --dir migrations",
@@ -40,10 +41,13 @@
     "@better-auth/mcp": "1.7.30",
     "@better-auth/oauth-provider": "1.7.30",
     "@better-auth/sso": "1.7.30",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/server": "2.4.0",
     "agents": "0.35.0",
     "better-auth": "1.7.30",
     "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -51,10 +55,14 @@
     "@cloudflare/vitest-plugin": "1.10.3",
     "@types/node": "24.19.4",
     "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "auth": "1.7.30",
     "cf": "1.1.0",
     "typescript": "7.0.2",
     "vite": "8.4.2",
+    "vite-plugin-singlefile": "2.3.4",
     "vitest": "4.1.12"
   }
 }

@@ -274,9 +274,14 @@ confirm on your machine).
 
 **What this doesn't cover.**
 
-- **Notes.** This step has no notes and no resources (the notes ended at
-  step 4), so the note and resource URI attempts can only check that
-  guessed URIs reach nothing.
+- **Notes.** This step has no notes (the notes ended at step 4), so the
+  note URI attempts can only check that guessed URIs reach nothing.
+- **Widgets (step 09).** The only resources are the widgets: fixed
+  `ui://stockroom/*.html` pages with no company data or token inside,
+  identical for every company. `uris-and-keys.test.ts` checks that A and B
+  get the same list, and `widgets.test.ts` that both read the same page. A
+  widget shows a company's data only through a tool result, so the tools'
+  own tenant checks are what keep it scoped.
 - **Local only.** The suite runs against a local Postgres 18 in Docker,
   standing in for both Neon databases, and the Workers runtime in Vitest,
   not against the deployed Worker or real Hyperdrive. Instruction 8 checks

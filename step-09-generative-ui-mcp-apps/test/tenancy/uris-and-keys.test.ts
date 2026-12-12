@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { worker } from "../worker";
 import { beforeAll, describe, expect, it } from "vitest";
 import { tenantKey } from "../../src/tenant-context";
+import { WIDGETS } from "../../src/widgets";
 import { callTool, textOf } from "../mcp";
 import { MCP_URL } from "../oauth";
 import { type Companies, twoCompanies } from "./companies";
@@ -52,12 +53,28 @@ function reachedSomething({ status, body }: { status: number; body: string }): b
 }
 
 describe("resource and prompt URIs", () => {
-  // This server registers no resources and no prompts (TENANCY.md). So the
-  // test is: nothing is listed, and a guessed URI or prompt name reaches
-  // nothing. When a later step adds one, its reads must be added here.
-  it.each(["resources/list", "resources/templates/list", "prompts/list"])("%s lists nothing", async (method) => {
+  // This server registers no prompts and no resource templates (TENANCY.md).
+  // Its only resources (step 09) are the widgets: fixed ui:// URIs whose
+  // pages hold no company data. So the test is: templates and prompts list
+  // nothing, resources/list lists only the widgets and the same list for
+  // every company, and a guessed URI or prompt name reaches nothing.
+  it.each(["resources/templates/list", "prompts/list"])("%s lists nothing", async (method) => {
     const reply = await raw(c.aAdmin.accessToken, method, {});
     expect(reachedSomething(reply), reply.body).toBe(false);
+  });
+
+  it("resources/list lists only the static widgets, the same for A and B", async () => {
+    const uris = async (token: string) => {
+      const reply = await raw(token, "resources/list", {});
+      expect(reply.status).toBe(200);
+      const list = (JSON.parse(reply.body) as { result?: { resources?: { uri: string }[] } }).result?.resources ?? [];
+      return list.map((r) => r.uri).sort();
+    };
+    const a = await uris(c.aAdmin.accessToken);
+    const b = await uris(c.bAdmin.accessToken);
+    expect(a).toEqual(Object.values(WIDGETS).map((w) => w.uri).sort());
+    expect(b).toEqual(a);
+    for (const uri of a) expect(uri, uri).toMatch(/^ui:\/\/stockroom\/[a-z0-9-]+\.html$/);
   });
 
   it("a guessed resource URI for B's notes or orders reaches nothing, showing nothing of B", async () => {

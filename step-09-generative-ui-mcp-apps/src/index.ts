@@ -33,6 +33,7 @@ import {
   listOrders,
   salesSummary,
 } from "./sales";
+import { registerWidgets } from "./widgets";
 
 // Step 5 replaces the step 2-4 notes (Workers KV) with sales data in Neon
 // Postgres, behind three read-only tools. The step 4 member tool stays.
@@ -85,6 +86,9 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 // gets its own fresh McpServer and nothing is kept in memory between them.
 function createServer(): McpServer {
   const server = new McpServer({ name: "learn-mcp-step-09", version: "1.0.0" });
+
+  // Step 09: the widgets (MCP Apps), as ui:// resources (src/widgets.ts).
+  registerWidgets(server);
 
   server.registerTool(
     "list_company_members",

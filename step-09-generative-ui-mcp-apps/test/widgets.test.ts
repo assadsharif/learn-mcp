@@ -76,6 +76,34 @@ describe("widgets as ui:// resources", () => {
     for (const uri of linked) expect(served).toContain(uri);
   });
 
+  // Descriptions are prompts for the model (step 09, instruction 6). These
+  // checks only read the text; whether the model really picks the right
+  // screen is checked by hand with WIDGET-PROMPTS.md after deploying.
+  it("each widget tool names its own screen, says when not to use it, and no two claim the same screen", async () => {
+    const reply = (await rpc(user.accessToken, "tools/list", {})) as { result?: { tools?: { name: string; description?: string }[] } };
+    const tools = reply.result?.tools ?? [];
+    const screens: Record<string, string> = {
+      list_orders: "as an orders table",
+      get_sales_summary: "as a bar chart",
+      open_order_form: "as an order form",
+    };
+    const others = Object.keys(screens);
+    for (const [tool, phrase] of Object.entries(screens)) {
+      const text = tools.find((t) => t.name === tool)?.description ?? "";
+      expect(text, tool).toContain(phrase);
+      expect(text, tool).toContain("Don't use it");
+      // It points the model to at least one of the other widget tools.
+      expect(others.filter((o) => o !== tool).some((o) => text.includes(o)), tool).toBe(true);
+    }
+    // Each screen is claimed by exactly one tool.
+    for (const [tool, phrase] of Object.entries(screens)) {
+      const claimers = tools.filter((t) => (t.description ?? "").includes(phrase)).map((t) => t.name);
+      expect(claimers, phrase).toEqual([tool]);
+    }
+    // Kept short enough for the model's context.
+    for (const t of tools) expect((t.description ?? "").length, t.name).toBeLessThan(1500);
+  });
+
   it("get_sales_summary and open_order_form still answer in text too", async () => {
     for (const [tool, args] of [
       ["get_sales_summary", { by: "month" }],

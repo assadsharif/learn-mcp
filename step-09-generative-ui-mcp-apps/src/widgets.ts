@@ -27,19 +27,19 @@ export const WIDGETS = {
   ordersTable: {
     uri: "ui://stockroom/orders-table.html",
     name: "Stockroom orders table",
-    description: "A table of the company's orders, with paging, for list_orders results.",
+    description: "Orders table shown by list_orders: one page of individual orders (number, date, customer, city, lines, units, total) with Previous and Next page.",
     html: ordersTableHtml,
   },
   salesChart: {
     uri: "ui://stockroom/sales-chart.html",
     name: "Stockroom sales chart",
-    description: "A bar chart of sales totals by month, product or customer, for get_sales_summary results.",
+    description: "Bar chart shown by get_sales_summary: revenue bars over time for months, ranked bars for products and customers, with totals.",
     html: salesChartHtml,
   },
   orderForm: {
     uri: "ui://stockroom/order-form.html",
     name: "Stockroom order form",
-    description: "A form to enter a new order, review it, and create it with create_order, for open_order_form.",
+    description: "Order form shown by open_order_form: pick a customer and products, review the estimated total, then create the order with create_order.",
     html: orderFormHtml,
   },
 } as const;

@@ -379,7 +379,7 @@ function createServer(): McpServer {
     {
       title: "Answer a sales question",
       description:
-        "Answer one of ten fixed questions about the user's company's sales, from its own data only. Pick the question that matches what the user asked:\n" +
+        "Answer one of ten fixed questions about the user's company's sales, from its own data only. For sales totals by month, product or customer, prefer get_sales_summary, which can show them as a chart; use this tool for the other questions, or when the user asks for a plain answer. Pick the question that matches what the user asked:\n" +
         QUESTIONS.map((q) => `- ${q}: ${QUESTION_DEFS[q].about}`).join("\n") +
         "\nAmounts are Pakistani rupees. If none of these fits, say so instead of guessing.",
       inputSchema: z.object({
@@ -487,7 +487,7 @@ function createServer(): McpServer {
       title: "List orders",
       _meta: { ui: { resourceUri: WIDGETS.ordersTable.uri } },
       description:
-        "List the company's orders, newest first, one page at a time: order number, date, customer and city, number of lines, units and total (Pakistani rupees). Filter by a date range, by customer (part of the name or email) and by product (orders that include a product whose name contains this text). Use it to look up or browse individual orders; for totals over many orders use get_sales_summary instead. If the result has nextCursor, more orders match: call again with the same filters and cursor set to nextCursor. Pages are read one at a time, so an order entered meanwhile with an older date can appear on a later page.",
+        "List individual orders, newest first, one page at a time: order number, date, customer and city, number of lines, units and total (Pakistani rupees). Filter by a date range, by customer (part of the name or email) and by product (orders that include a product whose name contains this text). In apps that show widgets, the result appears as an orders table the user can page through with Next page. Use it when the user wants to see, find or browse specific orders ('show me Ayesha's orders in March', 'list orders with cooking oil'). Don't use it for totals, trends or rankings: use get_sales_summary for those, and open_order_form to enter a new order. If the result has nextCursor, more orders match: call again with the same filters and cursor set to nextCursor. Pages are read one at a time, so an order entered meanwhile with an older date can appear on a later page.",
       inputSchema: z.object({
         from: DateInput("Only orders on or after this date (YYYY-MM-DD). Leave out for no lower limit."),
         to: DateInput("Only orders on or before this date (YYYY-MM-DD). Leave out for no upper limit."),
@@ -552,7 +552,7 @@ function createServer(): McpServer {
       title: "Summarize sales",
       _meta: { ui: { resourceUri: WIDGETS.salesChart.uri } },
       description:
-        "Total the company's sales, grouped by month (oldest first), by product or by customer (both highest revenue first), optionally within a date range. Returns each group's revenue (Pakistani rupees) with orders or units, how many groups there are in all, and the overall order count and revenue for the range. Use it for questions like 'sales by month this year' or 'top customers since March'; use list_orders to see individual orders.",
+        "Total the company's sales, grouped by month (oldest first), by product or by customer (both highest revenue first), optionally within a date range. Returns each group's revenue (Pakistani rupees) with orders or units, how many groups there are in all, and the overall order count and revenue for the range. In apps that show widgets, the result appears as a bar chart: bars over time for months, ranked bars for products and customers. Use it for totals, trends, rankings and comparisons ('sales by month this year', 'top 5 products', 'chart revenue by customer'). Don't use it to look up individual orders (use list_orders) or to record a sale (use open_order_form).",
       inputSchema: z.object({
         by: z.enum(SUMMARY_BY, { error: `must be one of: ${SUMMARY_BY.join(", ")}` }).describe("How to group the totals."),
         from: DateInput("Only sales on or after this date (YYYY-MM-DD). Leave out for no lower limit."),
@@ -610,7 +610,7 @@ function createServer(): McpServer {
     {
       title: "Create an order",
       description:
-        "Record a new sales order for the user's company: an order number, the customer (by email), and one or more products (by exact name, any case) with quantities. Each line is charged the product's CURRENT list price, set by the server; you never supply a price. The order and all its lines are saved together, or not at all. Only call it when the user has asked to create this order and confirmed the details. The customer and products must already exist; if one doesn't, the error says so and nothing is saved. Order numbers are unique: a repeat with the same number is refused, so retrying is safe.",
+        "Record a new sales order for the user's company: an order number, the customer (by email), and one or more products (by exact name, any case) with quantities. Each line is charged the product's CURRENT list price, set by the server; you never supply a price. The order and all its lines are saved together, or not at all. Only call it when the user has asked to create this order and confirmed the details. The customer and products must already exist; if one doesn't, the error says so and nothing is saved. Order numbers are unique: a repeat with the same number is refused, so retrying is safe. If details are missing, prefer open_order_form, so the user can fill them in and review the order before it is saved.",
       inputSchema: z.object({
         order_number: z
           .string()
@@ -690,7 +690,7 @@ function createServer(): McpServer {
     {
       title: "Open the order form",
       description:
-        "Show a form in the chat where the user enters a new order themselves: picks the customer and products from the company's own lists, sets quantities, reviews the estimated total, and presses Create order. Use it when the user wants to enter or place an order and would rather fill in a form, or hasn't given all the details yet. It creates nothing by itself. If the user has already given every detail in words, call create_order directly instead. The result also lists the company's customers (name, email, city) and products (name, current list price) as text.",
+        "Open a new order in the chat for the user to fill in themselves. In apps that show widgets, it appears as an order form: the user picks the customer and products from the company's own lists, sets quantities, reviews the estimated total, and presses Create order. Use it when the user wants to enter, place or record an order and hasn't given every detail, or asks for a form. It creates nothing by itself. Don't use it to look at existing orders (use list_orders) or sales totals (use get_sales_summary). If the user has already given the order number, customer email, and every product and quantity, call create_order directly instead. The result also lists the company's customers (name, email, city) and products (name, current list price) as text.",
       inputSchema: z.object({}),
       outputSchema: z.object({
         customers: z.array(z.object({ name: z.string(), email: z.string(), city: z.string() })),

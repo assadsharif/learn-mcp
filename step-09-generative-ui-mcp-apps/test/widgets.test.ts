@@ -8,7 +8,7 @@
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { WIDGETS } from "../src/widgets";
-import { rpc } from "./mcp";
+import { callTool, rpc, textOf } from "./mcp";
 import { connectNewUser, type Connected } from "./oauth";
 
 // Keep in step with scripts/build-widgets.ts.
@@ -57,6 +57,23 @@ describe("widgets as ui:// resources", () => {
       expect(content?._meta?.ui?.csp).toEqual({});
     });
   }
+
+  it("list_orders names the orders table widget, and that widget exists", async () => {
+    const reply = (await rpc(user.accessToken, "tools/list", {})) as {
+      result?: { tools?: { name: string; _meta?: { ui?: { resourceUri?: string } } }[] };
+    };
+    const tool = reply.result?.tools?.find((t) => t.name === "list_orders");
+    expect(tool?._meta?.ui?.resourceUri).toBe(WIDGETS.ordersTable.uri);
+    const read = (await rpc(user.accessToken, "resources/read", { uri: WIDGETS.ordersTable.uri }, WIDGETS.ordersTable.uri)) as ResourceReply;
+    expect(read.result?.contents?.[0]?.mimeType).toBe(RESOURCE_MIME_TYPE);
+  });
+
+  it("list_orders still answers in text too, for hosts that show no widget", async () => {
+    const reply = await callTool(user.accessToken, "list_orders", {});
+    expect(reply.result?.isError).toBeFalsy();
+    expect(textOf(reply).length).toBeGreaterThan(0);
+    expect(Array.isArray(reply.result?.structuredContent?.orders)).toBe(true);
+  });
 
   it("serves the same static page to every company (no data or token inside)", async () => {
     const other = await connectNewUser("dave.widgets@example.test");

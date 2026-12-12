@@ -25,10 +25,13 @@ export interface StockroomAppState {
   error: Error | null;
   /** The most recent tool result from the host, or null before the first one. */
   result: CallToolResult | null;
+  /** The arguments the model called the tool with (e.g. list_orders' filters), or null. */
+  input: Record<string, unknown> | null;
 }
 
 export function useStockroomApp(name: string): StockroomAppState {
   const [result, setResult] = useState<CallToolResult | null>(null);
+  const [input, setInput] = useState<Record<string, unknown> | null>(null);
 
   const { app, isConnected, error } = useApp({
     appInfo: { name, version: "1.0.0" },
@@ -36,6 +39,7 @@ export function useStockroomApp(name: string): StockroomAppState {
     autoResize: true,
     // Set handlers here, before the hook connects, so the first result is never missed.
     onAppCreated: (created) => {
+      created.ontoolinput = (params) => setInput(params.arguments ?? {});
       created.ontoolresult = (params) => setResult(params);
     },
   });
@@ -58,5 +62,5 @@ export function useStockroomApp(name: string): StockroomAppState {
     return () => app.removeEventListener("hostcontextchanged", onChange);
   }, [app]);
 
-  return { app, connected: isConnected, error, result };
+  return { app, connected: isConnected, error, result, input };
 }

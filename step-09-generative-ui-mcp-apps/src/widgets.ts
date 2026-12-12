@@ -12,8 +12,8 @@
 // every company. Data reaches it only as a tool result, which the server has
 // already scoped to the caller's company.
 //
-// No tool points at these resources yet: instruction 4 links list_orders to
-// the orders table through _meta.ui.resourceUri.
+// A tool shows a widget by naming its uri in _meta.ui.resourceUri
+// (list_orders -> the orders table, in src/index.ts).
 
 import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";

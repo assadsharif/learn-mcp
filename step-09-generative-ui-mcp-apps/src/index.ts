@@ -33,7 +33,8 @@ import {
   listOrders,
   salesSummary,
 } from "./sales";
-import { registerWidgets } from "./widgets";
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import { WIDGETS, registerWidgets } from "./widgets";
 
 // Step 5 replaces the step 2-4 notes (Workers KV) with sales data in Neon
 // Postgres, behind three read-only tools. The step 4 member tool stays.
@@ -474,10 +475,16 @@ function createServer(): McpServer {
     total: z.number(),
   });
 
-  server.registerTool(
+  // Step 09: registerAppTool (ext-apps) is registerTool plus the widget link.
+  // _meta.ui.resourceUri tells an MCP Apps host (Claude, ChatGPT) to show the
+  // orders table with the result; a host without MCP Apps ignores it and the
+  // model reads the text, so the answer works everywhere.
+  registerAppTool(
+    server,
     "list_orders",
     {
       title: "List orders",
+      _meta: { ui: { resourceUri: WIDGETS.ordersTable.uri } },
       description:
         "List the company's orders, newest first, one page at a time: order number, date, customer and city, number of lines, units and total (Pakistani rupees). Filter by a date range, by customer (part of the name or email) and by product (orders that include a product whose name contains this text). Use it to look up or browse individual orders; for totals over many orders use get_sales_summary instead. If the result has nextCursor, more orders match: call again with the same filters and cursor set to nextCursor. Pages are read one at a time, so an order entered meanwhile with an older date can appear on a later page.",
       inputSchema: z.object({

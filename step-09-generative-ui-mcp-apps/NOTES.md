@@ -81,7 +81,7 @@ Always verify the Parent branch immediately after creating a new Neon branch. In
 - **Me:** reviewed and committed each instruction in GitHub Desktop, ran the deploy, signed up both users, connected the clients, ran every client test by hand, took the screenshots and fixed the connector problems.
 
 ## Practice a
-nswers Practice: 1 A, 2 B, 3 D, 4 C, 5 A, 6 C, 7 D, 8 C, 9 B, 10 C, 11 D, 12 D, 13 D, 14 A, 15 A (score: 12/15)
+nswers Practice: 1 A, 2 B, 3 D, 4 C, 5 A, 6 C, 7 D, 8 C, 9 B, 10 C, 11 D, 12 D, 13 D, 14 A, 15 A (score: 10/15)
 
 ## Reflection
 

@@ -1,0 +1,145 @@
+// Cross-tenant attempts through resource and prompt URIs, Workers KV keys
+// and list_orders' page cursor (step 07, instruction 7).
+import { env } from "cloudflare:workers";
+import { worker } from "../worker";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tenantKey } from "../../src/tenant-context";
+import { callTool, textOf } from "../mcp";
+import { MCP_URL } from "../oauth";
+import { type Companies, twoCompanies } from "./companies";
+
+let c: Companies;
+
+beforeAll(async () => {
+  c = await twoCompanies("uris");
+});
+
+// One JSON-RPC request to /mcp as A, returning the HTTP status and body, so a
+// refusal (an HTTP error or a JSON-RPC error) shows whichever way it comes.
+async function raw(token: string, method: string, params: Record<string, unknown>): Promise<{ status: number; body: string }> {
+  const response = await worker.fetch(
+    new Request(MCP_URL, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        host: "localhost:8787",
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": method,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } },
+      }),
+    }),
+  );
+  return { status: response.status, body: await response.text() };
+}
+
+// Did this reach anything? A 200 with a result that lists or returns
+// something counts; an HTTP error, a JSON-RPC error or an empty list doesn't.
+function reachedSomething({ status, body }: { status: number; body: string }): boolean {
+  if (status !== 200) return false;
+  const reply = JSON.parse(body) as { error?: unknown; result?: Record<string, unknown> };
+  if (reply.error || !reply.result) return false;
+  if (reply.result.isError) return false;
+  return ["resources", "resourceTemplates", "prompts", "contents", "messages"].some(
+    (k) => Array.isArray(reply.result![k]) && (reply.result![k] as unknown[]).length > 0,
+  );
+}
+
+describe("resource and prompt URIs", () => {
+  // This server registers no resources and no prompts (TENANCY.md). So the
+  // test is: nothing is listed, and a guessed URI or prompt name reaches
+  // nothing. When a later step adds one, its reads must be added here.
+  it.each(["resources/list", "resources/templates/list", "prompts/list"])("%s lists nothing", async (method) => {
+    const reply = await raw(c.aAdmin.accessToken, method, {});
+    expect(reachedSomething(reply), reply.body).toBe(false);
+  });
+
+  it("a guessed resource URI for B's notes or orders reaches nothing, showing nothing of B", async () => {
+    const uris = [
+      `notes://${c.bAdmin.orgId}/1`,
+      `stockroom://org/${c.bAdmin.orgId}/orders`,
+      `stockroom://org/${c.bAdmin.orgId}/orders/BRAVO-1`,
+      `ui://stockroom/orders?org=${c.bAdmin.orgId}`,
+    ];
+    for (const uri of uris) {
+      const reply = await raw(c.aAdmin.accessToken, "resources/read", { uri });
+      expect(reachedSomething(reply), uri).toBe(false);
+      expect(reply.body.toLowerCase(), uri).not.toContain("bravo traders");
+    }
+  });
+
+  it("a guessed prompt name reaches nothing", async () => {
+    const reply = await raw(c.aAdmin.accessToken, "prompts/get", { name: "company_report", arguments: { org_id: c.bAdmin.orgId } });
+    expect(reachedSomething(reply), reply.body).toBe(false);
+    expect(reply.body.toLowerCase()).not.toContain("bravo traders");
+  });
+});
+
+describe("Workers KV keys", () => {
+  const settingsOf = async (token: string) =>
+    (await callTool(token, "get_company_settings", {})).result?.structuredContent as { settings: { currency: string }; source: string };
+
+  it("every settings key is built from the verified company, so A and B can never share one", () => {
+    expect(tenantKey({ orgId: c.aAdmin.orgId }, "settings")).toBe(`org:${c.aAdmin.orgId}:settings`);
+    expect(tenantKey({ orgId: c.aAdmin.orgId }, "settings")).not.toBe(tenantKey({ orgId: c.bAdmin.orgId }, "settings"));
+    // A part can't smuggle in another company's prefix.
+    expect(() => tenantKey({ orgId: c.aAdmin.orgId }, `x:org:${c.bAdmin.orgId}`)).toThrow();
+  });
+
+  it("A never reads B's cached settings, even one planted in KV", async () => {
+    const planted = { currency: "JPY", fiscalYearStartMonth: 9, salesThreshold: 999, updatedAt: null };
+    await env.SETTINGS_CACHE.put(`org:${c.bAdmin.orgId}:settings`, JSON.stringify(planted));
+    const mine = await settingsOf(c.aAdmin.accessToken);
+    expect(mine.settings.currency).not.toBe("JPY");
+  });
+
+  it("A's update clears A's own cache entry and leaves B's alone", async () => {
+    await settingsOf(c.aAdmin.accessToken); // fills A's cache
+    expect(await env.SETTINGS_CACHE.get(`org:${c.aAdmin.orgId}:settings`)).not.toBeNull();
+    await callTool(c.aAdmin.accessToken, "update_company_settings", { currency: "PKR", org_id: c.bAdmin.orgId });
+    expect(await env.SETTINGS_CACHE.get(`org:${c.aAdmin.orgId}:settings`)).toBeNull();
+    expect(await env.SETTINGS_CACHE.get(`org:${c.bAdmin.orgId}:settings`)).not.toBeNull();
+  });
+});
+
+describe("list_orders' page cursor", () => {
+  const firstCursor = async (token: string) => {
+    const reply = await callTool(token, "list_orders", { limit: 5 });
+    const cursor = reply.result?.structuredContent?.nextCursor as string | undefined;
+    expect(cursor).toBeTruthy();
+    return cursor!;
+  };
+  const refused = (reply: Awaited<ReturnType<typeof callTool>>) =>
+    reply.result?.isError === true && textOf(reply).includes("isn't one list_orders gave out");
+
+  it("works for the company and person it was given to", async () => {
+    const cursor = await firstCursor(c.aAdmin.accessToken);
+    const next = await callTool(c.aAdmin.accessToken, "list_orders", { limit: 5, cursor });
+    expect(next.result?.isError).toBeFalsy();
+    expect((next.result?.structuredContent?.orders as unknown[]).length).toBe(5);
+  });
+
+  it("is refused for another company", async () => {
+    const cursor = await firstCursor(c.aAdmin.accessToken);
+    expect(refused(await callTool(c.bAdmin.accessToken, "list_orders", { limit: 5, cursor }))).toBe(true);
+  });
+
+  it("is refused for another person in the same company", async () => {
+    const cursor = await firstCursor(c.aAdmin.accessToken);
+    expect(refused(await callTool(c.aMember.token, "list_orders", { limit: 5, cursor }))).toBe(true);
+  });
+
+  it("is refused when edited, even with its signature kept", async () => {
+    const cursor = await firstCursor(c.aAdmin.accessToken);
+    const [position, signature] = cursor.split(".");
+    const edited = btoa(JSON.stringify({ d: "2099-01-01", id: 1 })).replace(/=+$/, "");
+    expect(position).not.toBe(edited);
+    expect(refused(await callTool(c.aAdmin.accessToken, "list_orders", { limit: 5, cursor: `${edited}.${signature}` }))).toBe(true);
+  });
+});

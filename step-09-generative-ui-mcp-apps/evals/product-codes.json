@@ -1,0 +1,8 @@
+{
+  "about": "Product-code questions for comparing search by words with search by meaning (step 08, instruction 7). Products have no SKU column, so the size in the name is the code. right = products of the asked size; a product of another size anywhere above the first right one is a WRONG-SIZE match, which counts against the search even if a right one also appears.",
+  "questions": [
+    { "id": "p1", "question": "Do you have the 900g pack?", "right": ["Black Tea 900g"] },
+    { "id": "p2", "question": "What do we stock in 10kg?", "right": ["Atta Flour 10kg", "Sella Rice 10kg"] },
+    { "id": "p3", "question": "I need the 5kg one", "right": ["Basmati Rice 5kg"] }
+  ]
+}

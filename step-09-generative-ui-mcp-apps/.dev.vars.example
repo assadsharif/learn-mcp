@@ -1,0 +1,50 @@
+# Copy to .dev.vars (git-ignored) for local runs. Wrangler hands every line of
+# .dev.vars to the Worker as a variable, so it holds ONLY what the Worker
+# needs: no database connection string of any kind.
+BETTER_AUTH_URL=http://localhost:8787
+# At least 32 random bytes, e.g. from: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-me-with-a-long-random-secret
+
+# ---------------------------------------------------------------------------
+# More git-ignored files, each with ONE connection string per line:
+#
+# .env  (the Worker's local database, through the HYPERDRIVE binding)
+#   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:PASSWORD@DIRECT-HOST/neondb?sslmode=require
+#   The step-09-dev branch's DIRECT host (no -pooler), as stockroom_app, so
+#   local runs use the same least-privilege role as production. It must be
+#   in .env or your shell: Wrangler ignores it in .dev.vars (tested with
+#   wrangler 4.171.0; with it only in .dev.vars, `wrangler dev` won't start).
+#
+# .dev.vars.step-09-dev  (migrations, seeds and checks on step-09-dev)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# .dev.vars.step-09  (the same, on the step-09 production branch)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# The enterprise tier (step 07): a company's own Neon project,
+# learn-mcp-step-07-enterprise. Step 09 uses its own two branches there:
+# step-09 (made from step-08) and step-09-dev (made from step-08-dev).
+#
+# .env, a SECOND line (the dedicated database, through the
+# HYPERDRIVE_TENANT_ENTERPRISE binding; wrangler dev won't start without it)
+#   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_ENTERPRISE=postgresql://stockroom_app:PASSWORD@DIRECT-HOST/neondb?sslmode=require
+#   The enterprise project's step-09-dev branch, DIRECT host, as stockroom_app.
+#
+# .dev.vars.step-09-enterprise-dev  (the enterprise step-09-dev branch, OWNER)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# .dev.vars.step-09-enterprise  (the enterprise step-09 branch, OWNER)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# npm run db:migrate:all:dev   step-09-dev, then the enterprise step-09-dev branch
+# npm run db:migrate:all       step-09, then the enterprise step-09 branch
+#
+# The owner strings are read only by the npm db:* scripts (node --env-file),
+# never by the Worker.
+#
+# .dev.vars.workers-ai  (npm run embed: bge-m3 through Workers AI's REST API)
+#   WORKERS_AI_ACCOUNT_ID=your-32-character-cloudflare-account-id
+#   WORKERS_AI_API_TOKEN=a-token-with-ONLY-the-Workers-AI-permission
+#   Not named CLOUDFLARE_API_TOKEN and not in .env, on purpose: cf uses a
+#   CLOUDFLARE_API_TOKEN it finds for deploys too. The deployed Worker needs
+#   no token at all: it reaches Workers AI through its AI binding.

@@ -53,6 +53,8 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
   ],
   list_company_members: () => [spoof()],
   list_my_companies: () => [spoof()],
+  // Step 09: the order form's lists.
+  open_order_form: () => [spoof()],
   get_company_settings: () => [spoof()],
   // The write tools get their own checks below; these are the "shows
   // nothing of B" half.

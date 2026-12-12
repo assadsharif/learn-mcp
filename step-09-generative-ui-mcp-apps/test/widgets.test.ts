@@ -58,14 +58,33 @@ describe("widgets as ui:// resources", () => {
     });
   }
 
-  it("list_orders names the orders table widget, and that widget exists", async () => {
+  it("each widget tool names its widget, and create_order has none", async () => {
     const reply = (await rpc(user.accessToken, "tools/list", {})) as {
-      result?: { tools?: { name: string; _meta?: { ui?: { resourceUri?: string } } }[] };
+      result?: { tools?: { name: string; annotations?: { readOnlyHint?: boolean }; _meta?: { ui?: { resourceUri?: string } } }[] };
     };
-    const tool = reply.result?.tools?.find((t) => t.name === "list_orders");
-    expect(tool?._meta?.ui?.resourceUri).toBe(WIDGETS.ordersTable.uri);
-    const read = (await rpc(user.accessToken, "resources/read", { uri: WIDGETS.ordersTable.uri }, WIDGETS.ordersTable.uri)) as ResourceReply;
-    expect(read.result?.contents?.[0]?.mimeType).toBe(RESOURCE_MIME_TYPE);
+    const uriOf = (name: string) => reply.result?.tools?.find((t) => t.name === name)?._meta?.ui?.resourceUri;
+    expect(uriOf("list_orders")).toBe(WIDGETS.ordersTable.uri);
+    expect(uriOf("get_sales_summary")).toBe(WIDGETS.salesChart.uri);
+    expect(uriOf("open_order_form")).toBe(WIDGETS.orderForm.uri);
+    // The form calls create_order through the host; create_order itself shows no widget.
+    expect(uriOf("create_order")).toBeUndefined();
+    // Opening the form changes nothing.
+    expect(reply.result?.tools?.find((t) => t.name === "open_order_form")?.annotations?.readOnlyHint).toBe(true);
+    // Every widget a tool names is one the server serves.
+    const linked = (reply.result?.tools ?? []).map((t) => t._meta?.ui?.resourceUri).filter((u): u is string => !!u);
+    const served = Object.values(WIDGETS).map((w) => w.uri);
+    for (const uri of linked) expect(served).toContain(uri);
+  });
+
+  it("get_sales_summary and open_order_form still answer in text too", async () => {
+    for (const [tool, args] of [
+      ["get_sales_summary", { by: "month" }],
+      ["open_order_form", {}],
+    ] as const) {
+      const reply = await callTool(user.accessToken, tool, args);
+      expect(reply.result?.isError, tool).toBeFalsy();
+      expect(textOf(reply).length, tool).toBeGreaterThan(0);
+    }
   });
 
   it("list_orders still answers in text too, for hosts that show no widget", async () => {

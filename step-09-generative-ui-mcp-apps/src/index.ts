@@ -35,6 +35,7 @@ import {
 } from "./sales";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { WIDGETS, registerWidgets } from "./widgets";
+import { MAX_FORM_CHOICES, orderFormChoices } from "./order-form";
 
 // Step 5 replaces the step 2-4 notes (Workers KV) with sales data in Neon
 // Postgres, behind three read-only tools. The step 4 member tool stays.
@@ -543,10 +544,13 @@ function createServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  // Step 09: shown as the sales chart widget, with the same text fallback.
+  registerAppTool(
+    server,
     "get_sales_summary",
     {
       title: "Summarize sales",
+      _meta: { ui: { resourceUri: WIDGETS.salesChart.uri } },
       description:
         "Total the company's sales, grouped by month (oldest first), by product or by customer (both highest revenue first), optionally within a date range. Returns each group's revenue (Pakistani rupees) with orders or units, how many groups there are in all, and the overall order count and revenue for the range. Use it for questions like 'sales by month this year' or 'top customers since March'; use list_orders to see individual orders.",
       inputSchema: z.object({
@@ -672,6 +676,51 @@ function createServer(): McpServer {
         `Created order ${o.order_number} on ${o.order_date} for ${o.customer} (${o.city}): ${o.units} unit(s), Rs ${o.total}.\n` +
         o.lines.map((l) => `- ${l.product}: ${l.quantity} x Rs ${l.unit_price} = Rs ${l.line_total}`).join("\n");
       return { content: [{ type: "text", text }], structuredContent: { order: o } };
+    },
+  );
+
+  // --- open_order_form (step 09): the order form widget ---------------------
+
+  // Read-only: it only lists what the form can offer. The order is created
+  // later, when the user presses Create order in the form, which calls
+  // create_order through the host (with create_order's own checks).
+  registerAppTool(
+    server,
+    "open_order_form",
+    {
+      title: "Open the order form",
+      description:
+        "Show a form in the chat where the user enters a new order themselves: picks the customer and products from the company's own lists, sets quantities, reviews the estimated total, and presses Create order. Use it when the user wants to enter or place an order and would rather fill in a form, or hasn't given all the details yet. It creates nothing by itself. If the user has already given every detail in words, call create_order directly instead. The result also lists the company's customers (name, email, city) and products (name, current list price) as text.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        customers: z.array(z.object({ name: z.string(), email: z.string(), city: z.string() })),
+        products: z.array(z.object({ name: z.string(), list_price: z.number() })),
+        truncated: z.boolean(),
+      }),
+      annotations: READ_ONLY,
+      _meta: { ui: { resourceUri: WIDGETS.orderForm.uri } },
+    },
+    async (_args, ctx) => {
+      let choices;
+      try {
+        choices = await forTenant(ctx, (db, orgId) => orderFormChoices(db, orgId));
+      } catch (err) {
+        return dbError("open_order_form", ctx, err);
+      }
+      const { customers, products, truncated } = choices;
+      // The text names at most 20 of each, to keep the model's context small;
+      // the form itself gets the full (capped) lists.
+      const some = <T,>(list: T[], show: (t: T) => string) =>
+        list.slice(0, 20).map(show).join("; ") + (list.length > 20 ? `; and ${list.length - 20} more in the form` : "");
+      const text =
+        customers.length === 0 || products.length === 0
+          ? "This company has no customers or no products yet, so there is nothing to order. Add them first."
+          : `Order form opened with ${customers.length} customer(s) and ${products.length} product(s). ` +
+            `The user fills it in and presses Create order; nothing is created until then.\n` +
+            `Customers: ${some(customers, (c) => `${c.name} <${c.email}> (${c.city})`)}\n` +
+            `Products: ${some(products, (p) => `${p.name} Rs ${p.list_price}`)}` +
+            (truncated ? `\nOnly the first ${MAX_FORM_CHOICES} customers and products are listed.` : "");
+      return { content: [{ type: "text", text }], structuredContent: { customers, products, truncated } };
     },
   );
 

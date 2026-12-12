@@ -281,7 +281,11 @@ confirm on your machine).
   identical for every company. `uris-and-keys.test.ts` checks that A and B
   get the same list, and `widgets.test.ts` that both read the same page. A
   widget shows a company's data only through a tool result, so the tools'
-  own tenant checks are what keep it scoped.
+  own tenant checks are what keep it scoped. The order form's lists come
+  from `open_order_form`, inside the tenant transaction and filtering by
+  company itself (`order-form.test.ts`, the data matrix and the query
+  check); its Create order button calls `create_order` through the host, as
+  the signed-in user, with no price or company field.
 - **Local only.** The suite runs against a local Postgres 18 in Docker,
   standing in for both Neon databases, and the Workers runtime in Vitest,
   not against the deployed Worker or real Hyperdrive. Instruction 8 checks

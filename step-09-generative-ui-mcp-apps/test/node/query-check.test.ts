@@ -31,6 +31,7 @@ import { TEST_EMBEDDER, testEmbed } from "../../src/embedding.ts";
 import { findProducts, searchPolicies } from "../../src/policy-search.ts";
 import { readPolicyDocument, replacePolicyDocument } from "../../src/policy-store.ts";
 import { parsePolicyDocument } from "../../src/policy-text.ts";
+import { orderFormChoices } from "../../src/order-form.ts";
 
 const testEmbedder: Embedder = { model: TEST_EMBEDDER, embed: async (texts) => testEmbed(texts) };
 
@@ -209,6 +210,12 @@ describe("the query check", () => {
     } finally {
       await superuser.query("ROLLBACK");
     }
+  });
+
+  it("open_order_form filters by company itself", async () => {
+    const { normal, noSafetyNet } = await bothWays((db) => orderFormChoices(db, ALPHA));
+    expect(normal.customers.length + normal.products.length, "the form lists rows to compare").toBeGreaterThan(0);
+    expect(noSafetyNet).toEqual(normal);
   });
 
   it("find_products filters by company itself", async () => {

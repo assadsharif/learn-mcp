@@ -12,12 +12,16 @@
 // every company. Data reaches it only as a tool result, which the server has
 // already scoped to the caller's company.
 //
-// A tool shows a widget by naming its uri in _meta.ui.resourceUri
-// (list_orders -> the orders table, in src/index.ts).
+// A tool shows a widget by naming its uri in _meta.ui.resourceUri (in
+// src/index.ts): list_orders -> orders table, get_sales_summary -> sales
+// chart, open_order_form -> order form. create_order has NO widget: the form
+// calls it through the host, and a plain create_order call answers in text.
 
 import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
+import orderFormHtml from "../dist/widgets/order-form.html?raw";
 import ordersTableHtml from "../dist/widgets/orders-table.html?raw";
+import salesChartHtml from "../dist/widgets/sales-chart.html?raw";
 
 export const WIDGETS = {
   ordersTable: {
@@ -25,6 +29,18 @@ export const WIDGETS = {
     name: "Stockroom orders table",
     description: "A table of the company's orders, with paging, for list_orders results.",
     html: ordersTableHtml,
+  },
+  salesChart: {
+    uri: "ui://stockroom/sales-chart.html",
+    name: "Stockroom sales chart",
+    description: "A bar chart of sales totals by month, product or customer, for get_sales_summary results.",
+    html: salesChartHtml,
+  },
+  orderForm: {
+    uri: "ui://stockroom/order-form.html",
+    name: "Stockroom order form",
+    description: "A form to enter a new order, review it, and create it with create_order, for open_order_form.",
+    html: orderFormHtml,
   },
 } as const;
 

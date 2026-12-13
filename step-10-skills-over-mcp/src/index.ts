@@ -699,7 +699,7 @@ function createServer(): McpServer {
     {
       title: "Create an order",
       description:
-        "Record a new sales order for the user's company: an order number, the customer (by email), and one or more products (by exact name, any case) with quantities. Each line is charged the product's CURRENT list price, set by the server; you never supply a price. The order and all its lines are saved together, or not at all. Only call it when the user has asked to create this order and confirmed the details. The customer and products must already exist; if one doesn't, the error says so and nothing is saved. Order numbers are unique: a repeat with the same number is refused, so retrying is safe. If details are missing, prefer open_order_form, so the user can fill them in and review the order before it is saved.",
+        "Record a new sales order for the user's company: an order number, the customer (by email), and one or more products (by exact name, any case) with quantities. Each line is charged the product's CURRENT list price (Pakistani rupees), set by the server; you never supply a price. The order and all its lines are saved together, or not at all. Only call it when the user has asked to create this order and confirmed the details. The customer and products must already exist; if one doesn't, the error says so and nothing is saved. Order numbers are unique: a repeat with the same number is refused, so retrying is safe. If details are missing, prefer open_order_form, so the user can fill them in and review the order before it is saved.",
       inputSchema: z.object({
         order_number: z
           .string()
@@ -779,7 +779,7 @@ function createServer(): McpServer {
     {
       title: "Open the order form",
       description:
-        "Open a new order in the chat for the user to fill in themselves. In apps that show widgets, it appears as an order form: the user picks the customer and products from the company's own lists, sets quantities, reviews the estimated total, and presses Create order. Use it when the user wants to enter, place or record an order and hasn't given every detail, or asks for a form. It creates nothing by itself. Don't use it to look at existing orders (use list_orders) or sales totals (use get_sales_summary). If the user has already given the order number, customer email, and every product and quantity, call create_order directly instead. The result also lists the company's customers (name, email, city) and products (name, current list price) as text.",
+        "Open a new order in the chat for the user to fill in themselves. In apps that show widgets, it appears as an order form: the user picks the customer and products from the company's own lists, sets quantities, reviews the estimated total, and presses Create order. Use it when the user wants to enter, place or record an order and hasn't given every detail, or asks for a form. It creates nothing by itself. Don't use it to look at existing orders (use list_orders) or sales totals (use get_sales_summary). If the user has already given the order number, customer email, and every product and quantity, call create_order directly instead. The result also lists the company's customers (name, email, city) and products (name, current list price in Pakistani rupees) as text.",
       inputSchema: z.object({}),
       outputSchema: z.object({
         customers: z.array(z.object({ name: z.string(), email: z.string(), city: z.string() })),

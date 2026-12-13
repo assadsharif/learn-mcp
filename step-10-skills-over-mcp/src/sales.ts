@@ -173,7 +173,7 @@ export interface ComparisonResult {
 export const COMPARISON_ABOUT: Record<Comparison, string> = {
   customer_cities: "Which city each customer is in.",
   product_categories: "Which category each product is in.",
-  total_revenue: "Total revenue across all orders.",
+  total_revenue: "Total revenue (Pakistani rupees) across all orders.",
 };
 
 export async function compareDesigns(db: Client, orgId: string, comparison: Comparison): Promise<ComparisonResult> {

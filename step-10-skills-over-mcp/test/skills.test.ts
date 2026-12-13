@@ -123,3 +123,20 @@ describe("skills over MCP", () => {
     expect(res.status).toBe(401);
   });
 });
+
+// Step 10, instruction 6: tools vs. skills. The skill's "amounts are
+// Pakistani rupees" rule never reaches an app that doesn't load skills, so
+// every tool whose description talks about money must name the unit itself.
+describe("tool descriptions carry their own per-call rules", () => {
+  it("every tool description that mentions a price, total or revenue says Pakistani rupees", async () => {
+    const reply = (await rpc(user.accessToken, "tools/list", {})) as { result?: { tools?: { name: string; description?: string }[] } };
+    const tools = reply.result?.tools ?? [];
+    const money = tools
+      // update_company_playbook's only money word is an "Rs ..." example; it returns no amounts.
+      .filter((t) => t.name !== "update_company_playbook")
+      .filter((t) => /\b(prices?|totals?|revenue)\b/i.test(t.description ?? ""));
+    expect(money.length).toBeGreaterThan(0);
+    const missing = money.filter((t) => !(t.description ?? "").includes("Pakistani rupees")).map((t) => t.name);
+    expect(missing).toEqual([]);
+  });
+});

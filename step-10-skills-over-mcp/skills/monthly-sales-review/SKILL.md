@@ -16,7 +16,7 @@ fill a gap from general knowledge or another company.
   for the month before, for the comparison.
 - Call `get_company_settings` once. Use its fiscal year start month if the user
   asks about the fiscal year. Its sales threshold is the order size the company
-  wants to notice (step 4).
+  wants to notice.
 
 ## 2. Headline numbers and trend (chart)
 

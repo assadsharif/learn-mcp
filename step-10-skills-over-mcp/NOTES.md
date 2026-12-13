@@ -88,7 +88,7 @@ I'm not changing it in step 10: making the text follow the setting would label r
 
 ## Practice
 
-- Practice questions: (Asad to fill: my score out of 15)
+- 1 A, 2 C, 3 D, 4 B, 5 A, 6 A, 7 D, 8 C, 9 C, 10 C, 11 C, 12 D, 13 A, 14 D, 15 D (score: 10/15)
 
 ## Reflection
 

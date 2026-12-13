@@ -254,7 +254,8 @@ confirm on your machine).
 | `create_order` with B's customer and product | The same answer as for a customer and product that exist nowhere | Pass | `tools.test.ts`: "create_order treats B's customer and product..." |
 | Reuse B's order number `BRAVO-1` for A's own order | Allowed for A (numbers are per company); B's order unchanged | Pass | `tools.test.ts`: "B's order number is just a free number to A..." |
 | `update_company_settings`, `invite_member`, `remove_member` aimed at B | Only A changes; B's settings stay EUR; removing B's admin returns `removed: false` | Pass | `tools.test.ts`: "the write tools change only company A" |
-| List resources, resource templates and prompts | Nothing listed (this step serves none) | Pass | `uris-and-keys.test.ts`: "%s lists nothing" |
+| List prompts and resource templates | No prompts; exactly one template, the Skills extension's `skill://{+path}`, which serves only the skills the caller may see; the same for A and B | Pass | `uris-and-keys.test.ts`: "prompts/list lists nothing", "resources/templates/list lists only the skills template..." |
+| Read or get a guessed `skill://` URI (B's playbook, a made-up name, `../`) | `-32602` and no content | Pass | `uris-and-keys.test.ts`: "a guessed skill:// URI reaches nothing..." |
 | Read guessed resource URIs for B's notes and orders, and get guessed prompt names | An error that names nothing of B | Pass | `uris-and-keys.test.ts`: "a guessed resource URI...", "a guessed prompt name..." |
 | Share a KV key with B | Impossible: keys are built from the verified company (`org:<orgId>:settings`) | Pass | `uris-and-keys.test.ts`: "every settings key is built from the verified company..." |
 | Read B's cached settings, planted in KV | A only ever sees its own settings | Pass | `uris-and-keys.test.ts`: "A never reads B's cached settings..." |

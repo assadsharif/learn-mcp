@@ -17,7 +17,8 @@ beforeAll(async () => {
 
 // One JSON-RPC request to /mcp as A, returning the HTTP status and body, so a
 // refusal (an HTTP error or a JSON-RPC error) shows whichever way it comes.
-async function raw(token: string, method: string, params: Record<string, unknown>): Promise<{ status: number; body: string }> {
+// name: the Mcp-Name header a real client sends with resources/read (the URI).
+async function raw(token: string, method: string, params: Record<string, unknown>, name?: string): Promise<{ status: number; body: string }> {
   const response = await worker.fetch(
     new Request(MCP_URL, {
       method: "POST",
@@ -28,6 +29,7 @@ async function raw(token: string, method: string, params: Record<string, unknown
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": "2026-07-28",
         "mcp-method": method,
+        ...(name ? { "mcp-name": name } : {}),
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -53,14 +55,43 @@ function reachedSomething({ status, body }: { status: number; body: string }): b
 }
 
 describe("resource and prompt URIs", () => {
-  // This server registers no prompts and no resource templates (TENANCY.md).
-  // Its only resources (step 09) are the widgets: fixed ui:// URIs whose
-  // pages hold no company data. So the test is: templates and prompts list
-  // nothing, resources/list lists only the widgets and the same list for
-  // every company, and a guessed URI or prompt name reaches nothing.
-  it.each(["resources/templates/list", "prompts/list"])("%s lists nothing", async (method) => {
-    const reply = await raw(c.aAdmin.accessToken, method, {});
+  // This server registers no prompts (TENANCY.md). Its only fixed resources
+  // (step 09) are the widgets: ui:// URIs whose pages hold no company data.
+  // Its only resource template (step 10) is the Skills extension's
+  // skill://{+path}, which serves only the skills the caller may see. So the
+  // test is: prompts list nothing, templates list exactly that one,
+  // resources/list lists only the widgets and the same list for every
+  // company, and a guessed URI, skill or prompt name reaches nothing.
+  it("prompts/list lists nothing", async () => {
+    const reply = await raw(c.aAdmin.accessToken, "prompts/list", {});
     expect(reachedSomething(reply), reply.body).toBe(false);
+  });
+
+  it("resources/templates/list lists only the skills template, the same for A and B", async () => {
+    const templates = async (token: string) => {
+      const reply = await raw(token, "resources/templates/list", {});
+      expect(reply.status).toBe(200);
+      const list = (JSON.parse(reply.body) as { result?: { resourceTemplates?: { uriTemplate: string }[] } }).result?.resourceTemplates ?? [];
+      return list.map((t) => t.uriTemplate);
+    };
+    const a = await templates(c.aAdmin.accessToken);
+    expect(a).toEqual(["skill://{+path}"]);
+    expect(await templates(c.bAdmin.accessToken)).toEqual(a);
+  });
+
+  it("a guessed skill:// URI reaches nothing: -32602 and no content", async () => {
+    const uris = [
+      `skill://stockroom/company-playbook-${c.bAdmin.orgId}/SKILL.md`,
+      "skill://stockroom/company-playbook-org-other/SKILL.md",
+      "skill://stockroom/../x",
+    ];
+      for (const method of ["resources/read", "skills/get"]) {
+        const parsed = JSON.parse(reply.body) as { result?: unknown; error?: { code: number } };
+        expect(parsed.result, `${method} ${uri}`).toBeUndefined();
+        expect(parsed.error?.code, `${method} ${uri}`).toBe(-32602);
+        expect(reply.body.toLowerCase(), uri).not.toContain("bravo traders");
+      }
+    }
   });
 
   it("resources/list lists only the static widgets, the same for A and B", async () => {
@@ -85,7 +116,6 @@ describe("resource and prompt URIs", () => {
       `ui://stockroom/orders?org=${c.bAdmin.orgId}`,
     ];
     for (const uri of uris) {
-      const reply = await raw(c.aAdmin.accessToken, "resources/read", { uri });
       expect(reachedSomething(reply), uri).toBe(false);
       expect(reply.body.toLowerCase(), uri).not.toContain("bravo traders");
     }

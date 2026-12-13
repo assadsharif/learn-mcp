@@ -56,6 +56,8 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
   // Step 09: the order form's lists.
   open_order_form: () => [spoof()],
   get_company_settings: () => [spoof()],
+  // Step 10: the company playbook (B's is checked in test/playbook.test.ts).
+  get_company_playbook: () => [spoof()],
   // The write tools get their own checks below; these are the "shows
   // nothing of B" half.
   create_order: () => [
@@ -63,6 +65,7 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
     { order_number: "TENANCY-A-2", customer_email: "buy@ayeshatraders.example", items: [{ product: c.b.product, quantity: 1 }], ...spoof() },
   ],
   update_company_settings: () => [{ currency: "PKR", ...spoof() }],
+  update_company_playbook: () => [{ sales_targets: ["Tenancy target for A"], ...spoof() }],
   invite_member: () => [{ email: `invitee.tools@tenancy.test`, ...spoof() }],
   remove_member: () => [{ email: c.bAdmin.email, ...spoof() }],
 };

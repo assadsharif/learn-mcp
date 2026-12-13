@@ -4,3 +4,9 @@ declare module "*.html?raw" {
   const text: string;
   export default text;
 }
+
+// src/skills.ts uses it to put each skill's SKILL.md into the Worker.
+declare module "*.md?raw" {
+  const text: string;
+  export default text;
+}

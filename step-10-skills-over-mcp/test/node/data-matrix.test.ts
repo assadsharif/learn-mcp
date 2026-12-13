@@ -5,7 +5,7 @@
 //
 //   roles:      stockroom_app (the Worker) and stockroom_owner (migrations
 //               and seeds; like neondb_owner minus BYPASSRLS)
-//   tables:     the twelve company tables (TENANT_TABLES)
+//   tables:     the thirteen company tables (TENANT_TABLES)
 //   companies:  ALPHA (the one we act as) and BRAVO (the other one), each a
 //               copy of the demo sales
 //
@@ -46,7 +46,9 @@ let superuser: Client;
 // from none. Migration 008 adds SELECT on the two policy tables: search is
 // read-only. Migration 009 lets add_policy_document replace a document:
 // INSERT and UPDATE on policy_documents, INSERT and DELETE on
-// policy_passages, the only table stockroom_app may DELETE from.)
+// policy_passages, the only table stockroom_app may DELETE from. Migration
+// 011 adds SELECT, INSERT and UPDATE on public.company_playbook, the same
+// upsert as the settings.)
 const APP_CAN_READ = [
   "public.customers",
   "public.categories",
@@ -55,12 +57,20 @@ const APP_CAN_READ = [
   "public.order_items",
   "public.tenants",
   "public.company_settings",
+  "public.company_playbook",
   "public.policy_documents",
   "public.policy_passages",
   "staging.flat_sales",
 ];
-const APP_CAN_INSERT = ["public.orders", "public.order_items", "public.company_settings", "public.policy_documents", "public.policy_passages"];
-const APP_CAN_UPDATE = ["public.company_settings", "public.policy_documents"];
+const APP_CAN_INSERT = [
+  "public.orders",
+  "public.order_items",
+  "public.company_settings",
+  "public.company_playbook",
+  "public.policy_documents",
+  "public.policy_passages",
+];
+const APP_CAN_UPDATE = ["public.company_settings", "public.company_playbook", "public.policy_documents"];
 const APP_CAN_DELETE = ["public.policy_passages"];
 
 interface Ids {
@@ -118,6 +128,11 @@ beforeAll(async () => {
       // And has saved its settings once (migration 007).
       await owner.query(
         "INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, 'PKR', 7, 5000, 'matrix-seed')",
+        [org],
+      );
+      // And has saved a playbook once (migration 011).
+      await owner.query(
+        "INSERT INTO company_playbook (org_id, sales_targets, updated_by) VALUES ($1, ARRAY['Matrix seed target'], 'matrix-seed')",
         [org],
       );
       // And has one policy document with one rule (migration 008). The
@@ -199,6 +214,14 @@ function newRow(table: string, org: string): [string, unknown[]] {
         `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by)
          VALUES ($1, 'USD', 1, 1000, 'matrix-probe')
          ON CONFLICT (org_id) DO UPDATE SET currency = EXCLUDED.currency`,
+        [org],
+      ];
+    case "public.company_playbook":
+      // One row per company: the same upsert update_company_playbook runs.
+      return [
+        `INSERT INTO company_playbook (org_id, sales_targets, updated_by)
+         VALUES ($1, ARRAY['Matrix probe target'], 'matrix-probe')
+         ON CONFLICT (org_id) DO UPDATE SET sales_targets = EXCLUDED.sales_targets`,
         [org],
       ];
     case "public.policy_documents":

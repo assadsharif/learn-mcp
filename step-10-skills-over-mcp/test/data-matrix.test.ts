@@ -40,6 +40,7 @@ const COVERED_TOOLS = [
   "create_order",
   "describe_schema",
   "find_products",
+  "get_company_playbook",
   "get_company_settings",
   "get_sales_summary",
   "invite_member",
@@ -49,6 +50,7 @@ const COVERED_TOOLS = [
   "open_order_form",
   "remove_member",
   "search_sales_policy",
+  "update_company_playbook",
   "update_company_settings",
 ];
 

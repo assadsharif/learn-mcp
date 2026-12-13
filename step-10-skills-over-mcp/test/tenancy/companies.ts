@@ -37,7 +37,7 @@ export type Companies = {
 };
 
 // B's rows (customer, category, product, two orders with lines, one sheet
-// row, company settings), written AS company B.
+// row, company settings, company playbook), written AS company B.
 async function seedBravo(db: Client, orgId: string, tag: string): Promise<void> {
   await inTenantTransaction(db, orgId, async () => {
     const email = `bravo.${tag}@bravo.test`;
@@ -68,6 +68,13 @@ async function seedBravo(db: Client, orgId: string, tag: string): Promise<void> 
     await db.query(
       `INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by)
        VALUES ($1, 'EUR', 4, 4242, 'bravo-admin')`,
+      [orgId],
+    );
+    // Step 10: a company playbook, so the playbook skill and tool have
+    // something of B's to leak.
+    await db.query(
+      `INSERT INTO company_playbook (org_id, sales_targets, product_terms, sign_off_steps, updated_by)
+       VALUES ($1, ARRAY['Bravo target 9,999,999'], ARRAY['Bravo Widget ships by the Bravo pallet'], ARRAY['Bravo manager signs off'], 'bravo-admin')`,
       [orgId],
     );
   });

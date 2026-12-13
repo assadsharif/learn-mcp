@@ -23,6 +23,7 @@ import { seedCompany } from "../../scripts/seed.ts";
 import { COMPARISONS, QUESTIONS, SUMMARY_BY, answerQuestion, compareDesigns, listOrders, salesSummary } from "../../src/sales.ts";
 import { createOrder } from "../../src/orders.ts";
 import { readSettings, writeSettings } from "../../src/settings.ts";
+import { readPlaybook, writePlaybook } from "../../src/playbook.ts";
 import { inTenantTransaction, setTenant } from "../../src/tenant.ts";
 import { appUrl, bypassUrl, ownerUrl } from "../test-db.ts";
 import { connect, freshMigratedDb } from "./fresh-db.ts";
@@ -58,6 +59,10 @@ beforeAll(async () => {
           "INSERT INTO company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by) VALUES ($1, $2, 7, 5000, 'qcheck')",
           [org, currency],
         ),
+      );
+      // Step 10: and a playbook each, for the same reason.
+      await inTenantTransaction(owner, org, () =>
+        owner.query("INSERT INTO company_playbook (org_id, sales_targets, updated_by) VALUES ($1, ARRAY[$2::text], 'qcheck')", [org, `Target ${org}`]),
       );
     }
     // Step 08: both companies get the SAME policies and products, embedded
@@ -170,6 +175,29 @@ describe("the query check", () => {
       expect(rows).toEqual([
         { org_id: ALPHA, currency: "USD" },
         { org_id: BRAVO, currency: "EUR" },
+      ]);
+    } finally {
+      await superuser.query("ROLLBACK");
+    }
+  });
+
+  it("get_company_playbook and the playbook skill read the caller's company itself", async () => {
+    const { normal, noSafetyNet } = await bothWays((db) => readPlaybook(db, ALPHA));
+    expect(normal?.salesTargets).toEqual([`Target ${ALPHA}`]);
+    expect(noSafetyNet).toEqual(normal);
+  });
+
+  it("update_company_playbook writes only the caller's company itself", async () => {
+    await superuser.query("BEGIN");
+    try {
+      await writePlaybook(superuser, ALPHA, "qcheck-user", { salesTargets: ["Changed"] });
+      const { rows } = await superuser.query(
+        "SELECT org_id, sales_targets::text[] FROM company_playbook WHERE org_id IN ($1, $2) ORDER BY org_id",
+        [ALPHA, BRAVO],
+      );
+      expect(rows).toEqual([
+        { org_id: ALPHA, sales_targets: ["Changed"] },
+        { org_id: BRAVO, sales_targets: [`Target ${BRAVO}`] },
       ]);
     } finally {
       await superuser.query("ROLLBACK");

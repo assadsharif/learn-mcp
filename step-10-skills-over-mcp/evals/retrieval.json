@@ -1,0 +1,17 @@
+{
+  "about": "Step 08 retrieval question set. Company a = policies/company-a (15% limit), b = policies/company-b (10% limit). Each question is worded the way a salesperson would ask, not copied from a rule. expect is the rule that answers it, or \"abstain\" when the policies don't cover it.",
+  "questions": [
+    { "id": "a1", "company": "a", "question": "What's the most discount I can ever give on an order?", "expect": { "document": "discounts", "line": 3 } },
+    { "id": "a2", "company": "a", "question": "Can a brand-new customer get money off their very first order?", "expect": { "document": "discounts", "line": 4 } },
+    { "id": "a3", "company": "a", "question": "A shop received a crushed carton. How quickly must they tell us?", "expect": { "document": "returns", "line": 3 } },
+    { "id": "a4", "company": "a", "question": "How long can a regular approved customer take to settle an invoice?", "expect": { "document": "credit-terms", "line": 2 } },
+    { "id": "a5", "company": "a", "question": "A customer is 20 days late paying. Can they still order on credit?", "expect": { "document": "credit-terms", "line": 4 } },
+    { "id": "a6", "company": "a", "question": "What time does the Lahore warehouse open on Sundays?", "expect": "abstain" },
+    { "id": "b1", "company": "b", "question": "What's the most discount I can ever give on an order?", "expect": { "document": "discounts", "line": 3 } },
+    { "id": "b2", "company": "b", "question": "Can a brand-new customer get money off their very first order?", "expect": { "document": "discounts", "line": 4 } },
+    { "id": "b3", "company": "b", "question": "If a customer returns something, do they get their money back in cash?", "expect": { "document": "returns", "line": 4 } },
+    { "id": "b4", "company": "b", "question": "How many orders must a new customer pay upfront before they get credit?", "expect": { "document": "credit-terms", "line": 1 } },
+    { "id": "b5", "company": "b", "question": "Who has to sign off before a customer's credit limit goes up?", "expect": { "document": "credit-terms", "line": 5 } },
+    { "id": "b6", "company": "b", "question": "Can you recommend good accounting software for our shop?", "expect": "abstain" }
+  ]
+}

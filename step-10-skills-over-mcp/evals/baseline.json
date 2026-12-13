@@ -1,0 +1,6 @@
+{
+  "about": "CI floor for test/node/retrieval-eval.test.ts with the test embedder (not bge-m3). Real bge-m3 on 2026-12-11: 10/10 found in top three, 2/2 correct abstentions at threshold 0.6. The test embedder misses a3 (crushed carton vs damaged goods: no shared word).",
+  "model": "test-lexicon-v1",
+  "foundInTop3": 9,
+  "correctAbstentions": 2
+}

@@ -85,7 +85,11 @@ describe("resource and prompt URIs", () => {
       "skill://stockroom/company-playbook-org-other/SKILL.md",
       "skill://stockroom/../x",
     ];
+    for (const uri of uris) {
       for (const method of ["resources/read", "skills/get"]) {
+        // With the Mcp-Name header a real client sends, so the request reaches the
+        // skills handler instead of stopping at the header check.
+        const reply = await raw(c.aAdmin.accessToken, method, { uri }, method === "resources/read" ? uri : undefined);
         const parsed = JSON.parse(reply.body) as { result?: unknown; error?: { code: number } };
         expect(parsed.result, `${method} ${uri}`).toBeUndefined();
         expect(parsed.error?.code, `${method} ${uri}`).toBe(-32602);
@@ -116,6 +120,9 @@ describe("resource and prompt URIs", () => {
       `ui://stockroom/orders?org=${c.bAdmin.orgId}`,
     ];
     for (const uri of uris) {
+      // With the Mcp-Name header a real client sends, so the request reaches
+      // the resource lookup instead of stopping at the header check.
+      const reply = await raw(c.aAdmin.accessToken, "resources/read", { uri }, uri);
       expect(reachedSomething(reply), uri).toBe(false);
       expect(reply.body.toLowerCase(), uri).not.toContain("bravo traders");
     }

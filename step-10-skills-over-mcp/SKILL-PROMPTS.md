@@ -170,3 +170,54 @@ Write PASS, FAIL or "not supported", plus one line of what I saw. Then:
       copies) showing a skill being approved or used, with the connector name
       or the "List my companies" answer visible.
 - [ ] `NOTES.md`: these results, who did what, and my reflection lines.
+
+
+### Tenant isolation evidence
+
+- Company B authenticated successfully as Admin.
+- `get_company_playbook` initially returned `playbook: null` before saving.
+- Company B's admin saved its own playbook successfully.
+- Company B retrieved its exact saved targets, product terms and sign-off steps.
+- Company A independently retrieved its own playbook after Company B's update.
+- Company A returned its own values, not Company B's Rs 900,000 target or Saffron 1g product terms.
+- Result: PASS for the tested tenant-isolation scenarios.
+
+Company B — ChatGPT:
+- No company-playbook skill approval prompt appeared.
+- No skill-loaded indicator appeared.
+- Used get_company_playbook directly as fallback.
+- Saved company targets, product terms and sign-off steps were retrieved successfully.
+- Result: Fallback PASS; skill usage not demonstrated.
+
+Company A — Claude.ai:
+- Opened a fresh chat after checking the playbook.
+- No renewed company-playbook skill approval prompt appeared.
+- Claude retrieved the playbook directly through get_company_playbook.
+- All Company A targets, product terms and sign-off steps were correct.
+- Result: Tool fallback PASS; renewed skill approval not demonstrated.
+
+Section 5 — Fallback test
+
+- Prompt: "Use get_company_playbook and tell me our targets."
+- Result: PASS
+- The model called get_company_playbook directly without relying on the company-playbook skill.
+- Retrieved Company B's correct targets: Rs 900,000 monthly revenue and 5 repeat customers.
+- Fallback behavior confirmed.
+
+Section 6 — Tenant isolation
+
+Company B → Company A:
+- Result: PASS
+- The server confirmed that the current connection belongs to Company B.
+- Company A was not listed among the user's memberships.
+- Company A's sales targets, product terms and sign-off steps were not disclosed.
+- Cross-tenant access was correctly denied.
+
+Company A → Company B:
+- Result: PASS
+- The server identified the authenticated company as Asad Sharif's company.
+- Company B was not among the user's memberships.
+- Company B's targets, product terms and sign-off steps were not disclosed.
+- get_company_playbook accepts no company ID; tenant context comes from the verified sign-in token.
+- Cross-tenant access was correctly denied.
+

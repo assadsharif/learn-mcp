@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, exports } from "cf/config";
 
 // Step 11's Worker, configured for the Cloudflare CLI (cf). `cf dev`,
 // `cf deploy`, `cf workers types`, the Vite plugin and the Vitest plugin all
@@ -97,6 +97,16 @@ export default defineConfig({
 			// deterministic stand-in in src/embedding.ts). vitest.config.ts sets
 			// "test", so unit tests and CI need no network and no login.
 			EMBEDDER: bindings.text("bge-m3"),
+		},
+		// Classes this Worker exports to Cloudflare (step 11). UserState is one
+		// Durable Object per signed-in person in a company (src/user-state.ts),
+		// with SQLite storage, which Cloudflare recommends for every new class
+		// and which the free plan allows. A class in this same Worker needs no
+		// env binding: the code reaches it through `exports` from
+		// "cloudflare:workers" (the cf types say to use that for a Worker's own
+		// classes), so there is no second name to keep in sync.
+		exports: {
+			UserState: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

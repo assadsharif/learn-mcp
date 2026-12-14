@@ -1040,6 +1040,10 @@ const handler = createMcpHandler(createServer, { route: "/mcp" });
 // The MCP handler behind sign-in. Created once, like the handler itself.
 const protectedMcp = protectMcp((request, authInfo) => handler.fetch(request, { authInfo }));
 
+// The Durable Object class must be exported from the Worker's entry module so
+// Cloudflare can run it (cloudflare.config.ts declares it under `exports`).
+export { UserState } from "./user-state";
+
 export default {
   fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);

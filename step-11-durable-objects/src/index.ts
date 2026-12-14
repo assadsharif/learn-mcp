@@ -12,6 +12,7 @@ import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { type CreatedOrder, MAX_ORDER_LINES, ORDER_NUMBER_PATTERN, createOrder, readSavedOrder, sameContents } from "./orders";
 import { type Draft, DraftSchema, MAX_QUANTITY, userStateOf } from "./user-state";
+import { limitWriteTools } from "./rate-limit";
 import { openCursor, sealCursor } from "./cursor";
 import { currentModel, embed } from "./embed";
 import { MAX_PRODUCT_RESULTS, findProducts, searchPolicies } from "./policy-search";
@@ -91,6 +92,10 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 // gets its own fresh McpServer and nothing is kept in memory between them.
 function createServer(): McpServer {
   const server = new McpServer({ name: "learn-mcp-step-11", version: "1.0.0" });
+  // Step 11: every tool registered below that isn't read-only first takes a
+  // slot of the caller's write limit (src/rate-limit.ts). Keep this line
+  // before the first tool.
+  limitWriteTools(server);
 
   // Step 09: the widgets (MCP Apps), as ui:// resources (src/widgets.ts).
   registerWidgets(server);

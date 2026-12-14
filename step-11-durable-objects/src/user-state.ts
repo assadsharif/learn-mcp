@@ -18,6 +18,13 @@ import { type HandlerContext, type TenantContext, tenantObjectName, tenantOf } f
 export const MAX_DRAFT_LINES = MAX_ORDER_LINES;
 export const MAX_QUANTITY = 1000;
 
+// The write-tool rate limit (instruction 5): at most this many write calls
+// per person per company in any 60 seconds.
+export const WRITE_LIMIT = 20;
+export const WRITE_WINDOW_MS = 60_000;
+
+export type SlotResult = { ok: true; remaining: number } | { ok: false; retryAfterSeconds: number };
+
 export const DraftLineSchema = z.object({
   product: z.string().trim().min(1).max(200),
   quantity: z.number().int().min(1).max(MAX_QUANTITY),
@@ -66,7 +73,34 @@ export class UserState extends DurableObject<Env> {
           updated_at              INTEGER,
           submitting_order_number TEXT
         )`);
+      // One row per write call in the last minute (time in ms), for the
+      // rate limit. Never more than WRITE_LIMIT rows stay.
+      ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL)`);
     });
+  }
+
+  // The rate limit, as a SLIDING window: a write is allowed if fewer than
+  // WRITE_LIMIT writes happened in the 60 seconds before it. (A fixed
+  // per-minute counter would let 20 calls at 0:59 and 20 more at 1:00 through,
+  // 40 in two seconds.) The whole check-and-record runs with no await, and
+  // this object takes one call at a time, so 25 calls arriving together are
+  // counted one by one: exactly 20 pass. KV, which can show an old count, or
+  // a field in memory, which is wiped when the object sleeps, couldn't promise
+  // that.
+  //
+  // `now` is only for tests that move the clock; the tools never pass it.
+  async takeWriteSlot(now: number = Date.now()): Promise<SlotResult> {
+    const since = now - WRITE_WINDOW_MS;
+    this.ctx.storage.sql.exec(`DELETE FROM write_calls WHERE at <= ?`, since);
+    const { n, oldest } = this.ctx.storage.sql
+      .exec<{ n: number; oldest: number | null }>(`SELECT count(*) AS n, min(at) AS oldest FROM write_calls`)
+      .one();
+    if (n >= WRITE_LIMIT) {
+      // A slot frees when the oldest call in the window turns 60 seconds old.
+      return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil(((oldest ?? now) + WRITE_WINDOW_MS - now) / 1000)) };
+    }
+    this.ctx.storage.sql.exec(`INSERT INTO write_calls (at) VALUES (?)`, now);
+    return { ok: true, remaining: WRITE_LIMIT - n - 1 };
   }
 
   // Adds a product to the draft, or raises its quantity if it is already

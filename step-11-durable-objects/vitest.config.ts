@@ -65,6 +65,12 @@ export default defineConfig({
                 TEST_OWNER_DB_URL: TEST_DB_URL,
                 TEST_DEDICATED_OWNER_DB_URL: TEST_DEDICATED_DB_URL,
               },
+              // Test-only: an env binding to the SAME UserState objects the
+              // Worker reaches through exports, because cloudflare:test can
+              // list objects only through an env binding (used by
+              // test/reset-write-limits.ts). The deployed Worker has no such
+              // binding.
+              durableObjects: { USER_STATE_FOR_TESTS: "UserState" },
               // Same string as above, stated again so the binding can't fall
               // back to anything else.
               hyperdrives: { HYPERDRIVE: TEST_APP_URL, HYPERDRIVE_TENANT_ENTERPRISE: TEST_DEDICATED_APP_URL },
@@ -75,7 +81,9 @@ export default defineConfig({
           name: "worker",
           // test/tenancy/: the cross-tenant suite (instruction 7).
           include: ["test/*.test.ts", "test/tenancy/*.test.ts"],
-          setupFiles: ["./test/apply-migrations.ts"],
+          // reset-write-limits.ts: step 11's per-user write limit starts
+          // fresh for each test.
+          setupFiles: ["./test/apply-migrations.ts", "./test/reset-write-limits.ts"],
           // The first request in a run makes Vitest transform Better Auth's
           // large module tree (about 15 s on this machine); later tests take
           // milliseconds. This limit is about the test runner, not the server.

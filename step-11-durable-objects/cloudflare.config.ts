@@ -73,10 +73,20 @@ export default defineConfig({
 			// Locally, the dev server reads its string from .env:
 			// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_ENTERPRISE
 			// (the enterprise project's step-11-dev branch).
-			// Waiting for a free Hyperdrive slot (free plan limit 10); enterprise company tools fail in the deployed Worker until this is set.
-			HYPERDRIVE_TENANT_ENTERPRISE: bindings.hyperdrive({
-				id: "PENDING-HYPERDRIVE-ID-learn-mcp-step-11-enterprise-prod",
-			}),
+			//
+			// NOT DEPLOYED YET (2026-12-14): the account is at the free plan's 10
+			// Hyperdrive configs, and Cloudflare refuses a deploy whose binding id
+			// isn't real. Asad chose to test with the shared company (A) only for
+			// now. Without this binding, the tenant router fails CLOSED for a
+			// dedicated company: its calls get "This company's database isn't
+			// connected to this server", and nothing ever falls back to the shared
+			// database (src/db.ts lookupRoute; test/router.test.ts). The tests keep
+			// a local, test-only copy of the binding (vitest.config.ts), so the
+			// enterprise checks still run.
+			// To restore, once learn-mcp-step-11-enterprise-prod exists: add a
+			// HYPERDRIVE_TENANT_ENTERPRISE entry here, shaped like HYPERDRIVE above,
+			// with that config's 32-hex id, and add the name back to the binding
+			// list in test/node/tenants.test.ts.
 
 			// A short-lived copy of each company's settings (step 07, instruction 5).
 			// Neon is the source of truth; every key is org:<orgId>:settings, built

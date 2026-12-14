@@ -71,6 +71,10 @@ export default defineConfig({
               // test/reset-write-limits.ts). The deployed Worker has no such
               // binding.
               durableObjects: { USER_STATE_FOR_TESTS: "UserState" },
+              // HYPERDRIVE_TENANT_ENTERPRISE is declared ONLY here for now:
+              // step 11's deployed config leaves it out until its Hyperdrive
+              // config exists (see cloudflare.config.ts), but the tests still
+              // need a dedicated database to prove isolation.
               // Same string as above, stated again so the binding can't fall
               // back to anything else.
               hyperdrives: { HYPERDRIVE: TEST_APP_URL, HYPERDRIVE_TENANT_ENTERPRISE: TEST_DEDICATED_APP_URL },

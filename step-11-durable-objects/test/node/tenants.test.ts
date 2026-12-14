@@ -157,7 +157,10 @@ describe("cloudflare.config.ts: every company database has its own Hyperdrive co
   it("gives each HYPERDRIVE* binding a different id", () => {
     const config = readFileSync("cloudflare.config.ts", "utf8");
     const bindings = [...config.matchAll(/(HYPERDRIVE[A-Z_]*):\s*bindings\.hyperdrive\(\{\s*id:\s*"([^"]*)"/g)].map((m) => ({ binding: m[1], id: m[2] }));
-    expect(bindings.map((b) => b.binding)).toEqual(["HYPERDRIVE", "HYPERDRIVE_TENANT_ENTERPRISE"]);
+    // Step 11: HYPERDRIVE_TENANT_ENTERPRISE is left out of the deployed config
+    // until its Hyperdrive config exists (see cloudflare.config.ts). Put it
+    // back in this list when the binding is restored.
+    expect(bindings.map((b) => b.binding)).toEqual(["HYPERDRIVE"]);
     // A real Hyperdrive id is 32 hex characters, so a TODO placeholder fails here.
     for (const b of bindings) expect(b.id, b.binding).toMatch(/^[0-9a-f]{32}$/);
     expect(new Set(bindings.map((b) => b.id)).size).toBe(bindings.length);

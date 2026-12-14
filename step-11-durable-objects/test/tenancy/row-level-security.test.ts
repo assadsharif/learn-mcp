@@ -75,7 +75,10 @@ describe("with no WHERE clause, row-level security still decides", () => {
   });
 
   it("with NO company set at all, stockroom_app sees no rows in any table", async () => {
-    for (const binding of [env.HYPERDRIVE, env.HYPERDRIVE_TENANT_ENTERPRISE]) {
+    // The enterprise binding exists only in the test run for now (see
+    // cloudflare.config.ts), so the generated Env type doesn't list it.
+    const enterprise = (env as unknown as { HYPERDRIVE_TENANT_ENTERPRISE: Hyperdrive }).HYPERDRIVE_TENANT_ENTERPRISE;
+    for (const binding of [env.HYPERDRIVE, enterprise]) {
       const db = new Client({ connectionString: binding.connectionString });
       // In the Workers runtime, ending a pg Client closes the socket while pg
       // is still reading from it, and pg reports that as an "error" event.

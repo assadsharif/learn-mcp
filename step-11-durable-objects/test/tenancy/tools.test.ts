@@ -68,6 +68,12 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
   update_company_playbook: () => [{ sales_targets: ["Tenancy target for A"], ...spoof() }],
   invite_member: () => [{ email: `invitee.tools@tenancy.test`, ...spoof() }],
   remove_member: () => [{ email: c.bAdmin.email, ...spoof() }],
+  // Step 11: the draft order, kept in the CALLER's UserState object. B's
+  // product and customer are just unknown names to A's draft.
+  add_to_draft: () => [{ product: c.b.product, quantity: 1, customer_email: c.b.customerEmail, ...spoof() }],
+  view_draft: () => [spoof()],
+  clear_draft: () => [spoof()],
+  submit_draft: () => [{ order_number: "TENANCY-DRAFT-1", customer_email: c.b.customerEmail, ...spoof() }],
 };
 
 describe("every tool, called by company A with company B's IDs and names", () => {

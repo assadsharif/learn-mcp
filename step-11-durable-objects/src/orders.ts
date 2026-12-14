@@ -18,6 +18,11 @@
 // reply as one that exists nowhere (book lesson 19.10).
 import type { Client } from "pg";
 
+// Shared by create_order and submit_draft (step 11), so both accept exactly
+// the same order numbers and order sizes.
+export const ORDER_NUMBER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,29}$/;
+export const MAX_ORDER_LINES = 20;
+
 export interface NewOrder {
   orderNumber: string;
   orderDate?: string; // 'YYYY-MM-DD'; today (the database's date) when left out
@@ -122,4 +127,52 @@ export async function createOrder(db: Client, orgId: string, input: NewOrder): P
       total,
     },
   };
+}
+
+// An order that already exists, as create_order would have returned it, plus
+// its customer's email. submit_draft uses it when a retry meets "duplicate",
+// to tell "my own earlier attempt was saved" apart from "another order already
+// uses this number". Company-scoped in the WHERE and in every join.
+export async function readSavedOrder(
+  db: Client,
+  orgId: string,
+  orderNumber: string,
+): Promise<{ customerEmail: string; order: CreatedOrder } | null> {
+  const rows = (
+    await db.query<{ email: string; customer: string; city: string; order_date: string; product: string; quantity: number; unit_price: number; line_total: number }>(
+      `SELECT c.email, c.name AS customer, c.city, to_char(o.order_date, 'YYYY-MM-DD') AS order_date,
+              p.name AS product, oi.quantity, oi.unit_price::float8 AS unit_price, (oi.quantity * oi.unit_price)::float8 AS line_total
+       FROM orders o
+       JOIN customers c ON (c.org_id, c.customer_id) = (o.org_id, o.customer_id)
+       JOIN order_items oi ON (oi.org_id, oi.order_id) = (o.org_id, o.order_id)
+       JOIN products p ON (p.org_id, p.product_id) = (oi.org_id, oi.product_id)
+       WHERE o.org_id = $1 AND o.order_number = $2
+       ORDER BY lower(p.name)`,
+      [orgId, orderNumber],
+    )
+  ).rows;
+  const first = rows[0];
+  if (!first) return null;
+  const lines = rows.map(({ product, quantity, unit_price, line_total }) => ({ product, quantity, unit_price, line_total }));
+  return {
+    customerEmail: first.email,
+    order: {
+      order_number: orderNumber,
+      order_date: first.order_date,
+      customer: first.customer,
+      city: first.city,
+      lines,
+      units: lines.reduce((t, l) => t + l.quantity, 0),
+      total: Math.round(lines.reduce((t, l) => t + l.line_total, 0) * 100) / 100,
+    },
+  };
+}
+
+// Does a saved order hold exactly this customer and these products and
+// quantities? Names and emails compare in any case, as createOrder looks
+// them up.
+export function sameContents(saved: { customerEmail: string; order: CreatedOrder }, customerEmail: string, items: { product: string; quantity: number }[]): boolean {
+  const norm = (list: { product: string; quantity: number }[]) =>
+    JSON.stringify(list.map((i) => [i.product.toLowerCase(), i.quantity]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+  return saved.customerEmail.toLowerCase() === customerEmail.toLowerCase() && norm(saved.order.lines) === norm(items);
 }

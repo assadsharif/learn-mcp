@@ -10,49 +10,206 @@
 // writes are exact.
 import { DurableObject, exports } from "cloudflare:workers";
 import { z } from "zod";
+import { MAX_ORDER_LINES, ORDER_NUMBER_PATTERN } from "./orders";
 import { type HandlerContext, type TenantContext, tenantObjectName, tenantOf } from "./tenant-context";
+
+// The same limits create_order has, so a draft that fits here can always be
+// submitted: up to 20 lines, 1 to 1000 of each product.
+export const MAX_DRAFT_LINES = MAX_ORDER_LINES;
+export const MAX_QUANTITY = 1000;
 
 export const DraftLineSchema = z.object({
   product: z.string().trim().min(1).max(200),
-  quantity: z.number().int().min(1).max(1000),
+  quantity: z.number().int().min(1).max(MAX_QUANTITY),
 });
 export type DraftLine = z.infer<typeof DraftLineSchema>;
+
+const EmailSchema = z.email().max(200);
+const OrderNumberSchema = z.string().trim().regex(ORDER_NUMBER_PATTERN);
+
+export const DraftSchema = z.object({
+  lines: z.array(DraftLineSchema),
+  customer_email: z.string().nullable(),
+  // When the draft last changed (ISO time), or null for an empty draft.
+  updated_at: z.string().nullable(),
+  // Set while submit_draft is saving this draft as that order number; see
+  // beginSubmit. Null otherwise.
+  submitting_order_number: z.string().nullable(),
+});
+export type Draft = z.infer<typeof DraftSchema>;
+
+// A refusal the tool passes on to the model word for word: what was wrong and
+// what to do next. Nothing in the draft changed.
+export type Refusal = { ok: false; message: string };
 
 export class UserState extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Storage lives in this object's own SQLite database, which survives
     // sleep, restarts and deploys. Class fields would not: memory is wiped a
-    // few seconds after the last call. Creating the table before any call is
+    // few seconds after the last call. Creating the tables before any call is
     // let in means no method ever sees a missing table.
     ctx.blockConcurrencyWhile(async () => {
+      // product_key is the name in lower case, so "cooking oil 1l" and
+      // "Cooking Oil 1L" are one line, as create_order treats them.
       ctx.storage.sql.exec(`
         CREATE TABLE IF NOT EXISTS draft_lines (
-          product  TEXT PRIMARY KEY,
-          quantity INTEGER NOT NULL CHECK (quantity > 0)
+          product_key TEXT PRIMARY KEY,
+          product     TEXT NOT NULL,
+          quantity    INTEGER NOT NULL CHECK (quantity > 0)
+        )`);
+      // One row at most (id = 1): the draft's customer and bookkeeping.
+      ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS draft_meta (
+          id                      INTEGER PRIMARY KEY CHECK (id = 1),
+          customer_email          TEXT,
+          updated_at              INTEGER,
+          submitting_order_number TEXT
         )`);
     });
   }
 
   // Adds a product to the draft, or raises its quantity if it is already
-  // there. Checked again here, not only in the tool: the object must never
-  // trust its caller's input shape.
-  async addLine(line: DraftLine): Promise<DraftLine[]> {
+  // there, and optionally sets the customer. Inputs are checked again here,
+  // not only in the tool: the object never trusts its caller's shapes.
+  async addLine(line: DraftLine, customerEmail?: string): Promise<{ ok: true; draft: Draft } | Refusal> {
     const { product, quantity } = DraftLineSchema.parse(line);
+    const email = customerEmail === undefined ? undefined : EmailSchema.parse(customerEmail);
+    const meta = this.meta();
+    if (meta.submitting_order_number) {
+      return {
+        ok: false,
+        message: `This draft is being submitted as order ${meta.submitting_order_number}, so it can't change now. Call submit_draft again with order_number ${meta.submitting_order_number} to finish, or clear_draft to start over. Nothing was changed.`,
+      };
+    }
+    const key = product.toLowerCase();
+    const existing = this.ctx.storage.sql.exec<{ quantity: number }>(`SELECT quantity FROM draft_lines WHERE product_key = ?`, key).toArray()[0];
+    if (existing && existing.quantity + quantity > MAX_QUANTITY) {
+      return {
+        ok: false,
+        message: `"${product}" would reach ${existing.quantity + quantity}, but one line can hold at most ${MAX_QUANTITY}. Nothing was changed. Split the order, or clear_draft and rebuild it.`,
+      };
+    }
+    if (!existing && this.lineCount() >= MAX_DRAFT_LINES) {
+      return {
+        ok: false,
+        message: `The draft already has ${MAX_DRAFT_LINES} products, the most one order can hold. Nothing was changed. Submit this draft first, then start another.`,
+      };
+    }
+    // Both writes, and the meta update, happen with no await in between, so
+    // Cloudflare commits them together: the draft is never half changed.
     this.ctx.storage.sql.exec(
-      `INSERT INTO draft_lines (product, quantity) VALUES (?, ?)
-       ON CONFLICT (product) DO UPDATE SET quantity = quantity + excluded.quantity`,
+      `INSERT INTO draft_lines (product_key, product, quantity) VALUES (?, ?, ?)
+       ON CONFLICT (product_key) DO UPDATE SET quantity = quantity + excluded.quantity`,
+      key,
       product,
       quantity,
     );
-    return this.viewDraft();
+    this.touch(email);
+    return { ok: true, draft: this.read() };
   }
 
-  async viewDraft(): Promise<DraftLine[]> {
-    return this.ctx.storage.sql
-      .exec<DraftLine>(`SELECT product, quantity FROM draft_lines ORDER BY product`)
+  async viewDraft(): Promise<Draft> {
+    return this.read();
+  }
+
+  // Throws the whole draft away, including an unfinished submit. Returns how
+  // many lines it held.
+  async clearDraft(): Promise<number> {
+    const n = this.lineCount();
+    this.ctx.storage.sql.exec(`DELETE FROM draft_lines`);
+    this.ctx.storage.sql.exec(`DELETE FROM draft_meta`);
+    return n;
+  }
+
+  // Step 1 of submit_draft, BEFORE anything is written to Neon: checks the
+  // draft can be submitted and records which order number it is being saved
+  // as. That record is what makes a retry safe: if the save worked but the
+  // draft was never cleared, the next try with the same number knows the
+  // "duplicate" from Neon is its own earlier save (resumed = true).
+  async beginSubmit(
+    orderNumber: string,
+    customerEmail?: string,
+  ): Promise<{ ok: true; resumed: boolean; lines: DraftLine[]; customerEmail: string } | Refusal> {
+    const number = OrderNumberSchema.parse(orderNumber);
+    const given = customerEmail === undefined ? undefined : EmailSchema.parse(customerEmail);
+    const draft = this.read();
+    if (draft.lines.length === 0) {
+      return { ok: false, message: "The draft is empty, so there is nothing to submit. Add products with add_to_draft first." };
+    }
+    const email = given ?? draft.customer_email;
+    if (!email) {
+      return {
+        ok: false,
+        message: "The draft has no customer yet. Ask the user for the customer's email, then call submit_draft again with customer_email. Nothing was created.",
+      };
+    }
+    const pending = draft.submitting_order_number;
+    if (pending && pending !== number) {
+      return {
+        ok: false,
+        message: `This draft is already being submitted as order ${pending}. Call submit_draft with order_number ${pending} to finish that, or clear_draft to start over. Nothing was created.`,
+      };
+    }
+    this.ctx.storage.sql.exec(
+      `INSERT INTO draft_meta (id, customer_email, updated_at, submitting_order_number) VALUES (1, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET customer_email = excluded.customer_email, submitting_order_number = excluded.submitting_order_number`,
+      email,
+      Date.now(),
+      number,
+    );
+    return { ok: true, resumed: pending === number, lines: draft.lines, customerEmail: email };
+  }
+
+  // The save was refused (unknown customer or product, number already used by
+  // another order): unlock the draft so the user can fix it.
+  async abandonSubmit(orderNumber: string): Promise<void> {
+    this.ctx.storage.sql.exec(`UPDATE draft_meta SET submitting_order_number = NULL WHERE submitting_order_number = ?`, orderNumber);
+  }
+
+  // Step 3 of submit_draft, only AFTER Neon has saved the order: clears the
+  // draft. Only for the number that was begun, so a stale call can't wipe a
+  // newer draft. Returns whether it cleared anything.
+  async finishSubmit(orderNumber: string): Promise<boolean> {
+    if (this.meta().submitting_order_number !== orderNumber) return false;
+    await this.clearDraft();
+    return true;
+  }
+
+  private meta(): { customer_email: string | null; updated_at: number | null; submitting_order_number: string | null } {
+    const row = this.ctx.storage.sql
+      .exec<{ customer_email: string | null; updated_at: number | null; submitting_order_number: string | null }>(
+        `SELECT customer_email, updated_at, submitting_order_number FROM draft_meta WHERE id = 1`,
+      )
+      .toArray()[0];
+    return row ?? { customer_email: null, updated_at: null, submitting_order_number: null };
+  }
+
+  private lineCount(): number {
+    return this.ctx.storage.sql.exec<{ n: number }>(`SELECT count(*) AS n FROM draft_lines`).one().n;
+  }
+
+  private touch(customerEmail?: string): void {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO draft_meta (id, customer_email, updated_at) VALUES (1, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET customer_email = coalesce(excluded.customer_email, customer_email), updated_at = excluded.updated_at`,
+      customerEmail ?? null,
+      Date.now(),
+    );
+  }
+
+  private read(): Draft {
+    const lines = this.ctx.storage.sql
+      .exec<DraftLine>(`SELECT product, quantity FROM draft_lines ORDER BY product_key`)
       .toArray()
       .map((row) => ({ product: row.product, quantity: row.quantity }));
+    const meta = this.meta();
+    return {
+      lines,
+      customer_email: meta.customer_email,
+      updated_at: meta.updated_at === null ? null : new Date(meta.updated_at).toISOString(),
+      submitting_order_number: meta.submitting_order_number,
+    };
   }
 }
 
@@ -65,6 +222,11 @@ export function userStateFor(tenant: Pick<TenantContext, "orgId" | "userId">): D
   return userStateNamespace().getByName(tenantObjectName(tenant));
 }
 
+// The form tool handlers use.
+export function userStateOf(ctx: HandlerContext): DurableObjectStub<UserState> {
+  return userStateFor(tenantOf(ctx));
+}
+
 // At run time exports.UserState is this Worker's own Durable Object namespace
 // (cloudflare.config.ts declares the class). The generated types can't know
 // that, because the config names the entry module by path, and importing the
@@ -74,9 +236,4 @@ function userStateNamespace(): DurableObjectNamespace<UserState> {
   const ns = exports.UserState as unknown as DurableObjectNamespace<UserState> | undefined;
   if (!ns) throw new Error("UserState is not exported: check `exports` in cloudflare.config.ts.");
   return ns;
-}
-
-// The form tool handlers use.
-export function userStateOf(ctx: HandlerContext): DurableObjectStub<UserState> {
-  return userStateFor(tenantOf(ctx));
 }

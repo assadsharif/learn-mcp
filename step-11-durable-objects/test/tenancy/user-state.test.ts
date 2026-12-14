@@ -25,18 +25,18 @@ describe("UserState: one object per person per company", () => {
     await a.addLine({ product: "Basmati Rice 5kg", quantity: 3 });
 
     // B sees nothing of A's draft...
-    expect(await b.viewDraft()).toEqual([]);
+    expect((await b.viewDraft()).lines).toEqual([]);
     await b.addLine({ product: "Cooking Oil 1L", quantity: 1 });
 
     // ...and A's draft is untouched by B's change.
-    expect(await a.viewDraft()).toEqual([{ product: "Basmati Rice 5kg", quantity: 3 }]);
-    expect(await b.viewDraft()).toEqual([{ product: "Cooking Oil 1L", quantity: 1 }]);
+    expect((await a.viewDraft()).lines).toEqual([{ product: "Basmati Rice 5kg", quantity: 3 }]);
+    expect((await b.viewDraft()).lines).toEqual([{ product: "Cooking Oil 1L", quantity: 1 }]);
   });
 
   it("reaches the same object again for the same person (the state survives between calls)", async () => {
     const again = userStateFor(inA);
     expect(again.id.equals(userStateFor(inA).id)).toBe(true);
-    expect(await again.viewDraft()).toEqual([{ product: "Basmati Rice 5kg", quantity: 3 }]);
+    expect((await again.viewDraft()).lines).toEqual([{ product: "Basmati Rice 5kg", quantity: 3 }]);
   });
 
   it("refuses a company or user ID that could forge another name", () => {

@@ -35,7 +35,9 @@ const BOB_POLICY = "# Discounts\n1. Marker sales reps may give up to 3% off any 
 // it is added to this matrix (and to the query check, if it reads data).
 const COVERED_TOOLS = [
   "add_policy_document",
+  "add_to_draft",
   "answer_business_question",
+  "clear_draft",
   "compare_designs",
   "create_order",
   "describe_schema",
@@ -50,8 +52,10 @@ const COVERED_TOOLS = [
   "open_order_form",
   "remove_member",
   "search_sales_policy",
+  "submit_draft",
   "update_company_playbook",
   "update_company_settings",
+  "view_draft",
 ];
 
 const BRAVO_MARKERS = ["Marker", "BRAVO-MARK", "markerabad", "bravo.marker@"];
@@ -139,7 +143,9 @@ describe("the matrix covers every tool", () => {
     // CALLER'S company (the key is org_id + document_id), so the same id in
     // another company is a different document: tested below, as "writes
     // only the caller's own document".
-    expect(idInputs.sort()).toEqual(["add_policy_document.document_id", "create_order.order_number"]);
+    // Step 11: submit_draft.order_number names the NEW order, exactly like
+    // create_order's (tested in test/draft.test.ts and tenancy/tools.test.ts).
+    expect(idInputs.sort()).toEqual(["add_policy_document.document_id", "create_order.order_number", "submit_draft.order_number"]);
   });
 
   it("no tool takes a company, tenant or user as input (step 07)", async () => {

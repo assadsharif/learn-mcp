@@ -21,7 +21,7 @@ import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedCompany } from "../../scripts/seed.ts";
 import { COMPARISONS, QUESTIONS, SUMMARY_BY, answerQuestion, compareDesigns, listOrders, salesSummary } from "../../src/sales.ts";
-import { createOrder } from "../../src/orders.ts";
+import { createOrder, readSavedOrder } from "../../src/orders.ts";
 import { readSettings, writeSettings } from "../../src/settings.ts";
 import { readPlaybook, writePlaybook } from "../../src/playbook.ts";
 import { inTenantTransaction, setTenant } from "../../src/tenant.ts";
@@ -155,6 +155,19 @@ describe("the query check", () => {
       return result;
     });
     expect(normal.ok).toBe(true);
+    expect(noSafetyNet).toEqual(normal);
+  });
+
+  it("submit_draft's look-up of an already saved order reads the caller's company itself", async () => {
+    // Both companies hold an order with the same number (same seed), so a
+    // look-up without its own company filter would mix their lines.
+    const { rows } = await superuser.query<{ order_number: string }>(
+      "SELECT order_number FROM orders WHERE org_id = $1 AND order_number IN (SELECT order_number FROM orders WHERE org_id = $2) LIMIT 1",
+      [ALPHA, BRAVO],
+    );
+    const number = rows[0]!.order_number;
+    const { normal, noSafetyNet } = await bothWays((db) => readSavedOrder(db, ALPHA, number));
+    expect(normal?.order.lines.length, "the order has lines to compare").toBeGreaterThan(0);
     expect(noSafetyNet).toEqual(normal);
   });
 

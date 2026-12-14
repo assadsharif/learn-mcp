@@ -113,7 +113,7 @@ I ran these by hand in claude.ai. Claude wrote the prompts and read the Workers 
 - [x] Test a successful `submit_draft` in Claude (SO-2101), and save `claude.png`.
 - [x] Test in ChatGPT (as Company B, on the shared tier) and save `chatgpt.png` and `chatgpt-rate-limit.png`.
 - [ ] Clear Company B's draft in ChatGPT ("Clear my draft"): it still holds 25 Saffron from the rate-limit test (the 24-hour alarm would clear it anyway).
-- [ ] Write my Practice line and my three Reflection lines (in my own words).
+- [x] Write my Practice line and my three Reflection lines (in my own words).
 
 ## ChatGPT setup (2026-12-14)
 
@@ -134,6 +134,7 @@ I ran these by hand in ChatGPT; Claude checked the server logs and Neon afterwar
 - **A successful submit: PASS.** "Submit my draft as order SO-2102" created SO-2102 for Ayesha Traders (Karachi), 14 December 2026: Basmati 1 × Rs 1,850 + Cooking Oil 3 × Rs 610 = Rs 3,680, 4 units, and the draft cleared.
 - **Rate limit: PASS.** Of 30 add_to_draft calls, 1–20 worked, and call 21 got "You've made 20 changes in the last minute. Try again in 11 second(s); retrying sooner will be refused too. Nothing was changed." Calls 21–25 were refused, and 26–30 worked again, because ChatGPT's calls were slow enough that the oldest calls left the 60-second window. That's how a sliding window should behave. Workers Logs show 6 `rate_limit … outcome=limited` lines for company `bdZCTG32…`.
 - **Tenant isolation, checked read-only in Neon:** Company B has 126 orders, with SO-2102 and no SO-2101. Company A (mine, in Claude) has 126 orders, with SO-2101 and no SO-2102. The same order number space is kept apart per company.
+- **Isolation in the clients too: PASS.** Right after the ChatGPT run, Claude (Company A) said my draft had no customer and only Saffron 1g ×20, left from Claude's own rate-limit run. It showed none of ChatGPT's 25 Saffron. Each company and user has its own UserState object. I then sent "Clear my draft".
 - **Screenshots** (I took them; Claude checked they show the right answers and nothing private; the only email shown is the demo customer):
   - `chatgpt.png`: the SO-2102 submit.
   - `chatgpt-rate-limit.png`: 25 of 30 worked and the first failure.

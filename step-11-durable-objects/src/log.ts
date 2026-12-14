@@ -23,6 +23,11 @@ export interface LogEvent {
   // NAME, never a connection string.
   tier?: string;
   binding?: string;
+  // A Durable Object's name (step 11): org:<orgId>:user:<userId>, so the line
+  // still starts from the company. IDs only, never draft contents.
+  object?: string;
+  // How many things an event touched (for example draft lines cleared).
+  count?: number;
   outcome: string;
   code?: string;
 }
@@ -36,6 +41,8 @@ export function logEvent(e: LogEvent): void {
     ...(e.orgId ? { orgId: e.orgId } : {}),
     ...(e.tier ? { tier: e.tier } : {}),
     ...(e.binding ? { binding: e.binding } : {}),
+    ...(e.object ? { object: e.object } : {}),
+    ...(e.count !== undefined ? { count: e.count } : {}),
     outcome: e.outcome,
     ...(e.code ? { code: e.code } : {}),
     at: new Date().toISOString(),

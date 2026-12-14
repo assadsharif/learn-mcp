@@ -10,6 +10,7 @@
 // writes are exact.
 import { DurableObject, exports } from "cloudflare:workers";
 import { z } from "zod";
+import { logEvent } from "./log";
 import { MAX_ORDER_LINES, ORDER_NUMBER_PATTERN } from "./orders";
 import { type HandlerContext, type TenantContext, tenantObjectName, tenantOf } from "./tenant-context";
 
@@ -22,6 +23,10 @@ export const MAX_QUANTITY = 1000;
 // per person per company in any 60 seconds.
 export const WRITE_LIMIT = 20;
 export const WRITE_WINDOW_MS = 60_000;
+
+// A draft untouched this long is thrown away by the object's alarm
+// (instruction 6).
+export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
 export type SlotResult = { ok: true; remaining: number } | { ok: false; retryAfterSeconds: number };
 
@@ -139,7 +144,7 @@ export class UserState extends DurableObject<Env> {
       product,
       quantity,
     );
-    this.touch(email);
+    await this.touch(email);
     return { ok: true, draft: this.read() };
   }
 
@@ -153,6 +158,8 @@ export class UserState extends DurableObject<Env> {
     const n = this.lineCount();
     this.ctx.storage.sql.exec(`DELETE FROM draft_lines`);
     this.ctx.storage.sql.exec(`DELETE FROM draft_meta`);
+    // No draft, nothing to expire: the object can sleep with no alarm.
+    await this.ctx.storage.deleteAlarm();
     return n;
   }
 
@@ -192,6 +199,7 @@ export class UserState extends DurableObject<Env> {
       Date.now(),
       number,
     );
+    await this.touch(); // starting a submit counts as using the draft
     return { ok: true, resumed: pending === number, lines: draft.lines, customerEmail: email };
   }
 
@@ -199,6 +207,7 @@ export class UserState extends DurableObject<Env> {
   // another order): unlock the draft so the user can fix it.
   async abandonSubmit(orderNumber: string): Promise<void> {
     this.ctx.storage.sql.exec(`UPDATE draft_meta SET submitting_order_number = NULL WHERE submitting_order_number = ?`, orderNumber);
+    if (this.lineCount() > 0) await this.touch();
   }
 
   // Step 3 of submit_draft, only AFTER Neon has saved the order: clears the
@@ -223,13 +232,47 @@ export class UserState extends DurableObject<Env> {
     return this.ctx.storage.sql.exec<{ n: number }>(`SELECT count(*) AS n FROM draft_lines`).one().n;
   }
 
-  private touch(customerEmail?: string): void {
+  // Every change to the draft goes through here: it records the time and
+  // moves the clean-up alarm to 24 hours from now. An object has ONE alarm,
+  // so setting it again replaces the old time; a draft that keeps being used
+  // never expires.
+  private async touch(customerEmail?: string): Promise<void> {
+    const now = Date.now();
     this.ctx.storage.sql.exec(
       `INSERT INTO draft_meta (id, customer_email, updated_at) VALUES (1, ?, ?)
        ON CONFLICT (id) DO UPDATE SET customer_email = coalesce(excluded.customer_email, customer_email), updated_at = excluded.updated_at`,
       customerEmail ?? null,
-      Date.now(),
+      now,
     );
+    await this.ctx.storage.setAlarm(now + DRAFT_TTL_MS);
+  }
+
+  // Cloudflare calls this when the alarm time comes, waking the object if it
+  // was asleep (memory gone, storage and alarm kept). It may run more than
+  // once for one alarm (retries are at least once), so it decides from what
+  // is stored NOW, never from what it did before: running it twice is the
+  // same as once.
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    // Old rate-limit rows are useless after a minute; drop them while awake.
+    this.ctx.storage.sql.exec(`DELETE FROM write_calls WHERE at <= ?`, now - WRITE_WINDOW_MS);
+
+    const { updated_at } = this.meta();
+    if (updated_at === null && this.lineCount() === 0) return; // nothing to clean, no new alarm
+
+    const due = (updated_at ?? 0) + DRAFT_TTL_MS;
+    if (due > now) {
+      // Touched since this alarm was set (or it fired early): not stale yet.
+      // Wait the time that's left.
+      await this.ctx.storage.setAlarm(due);
+      return;
+    }
+    // Untouched for 24 hours: clear it, even if a submit was left unfinished.
+    // That's safe: if the order did reach Neon it stays there, and a late
+    // submit_draft just finds an empty draft, so no order is ever made twice.
+    // Keeping a locked draft instead would keep it forever.
+    const lines = await this.clearDraft();
+    logEvent({ event: "draft_expired", object: this.ctx.id.name, outcome: "ok", count: lines });
   }
 
   private read(): Draft {

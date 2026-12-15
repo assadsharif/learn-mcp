@@ -11,6 +11,8 @@ import { type Settings, SettingsSchema } from "./settings";
 import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { type CreatedOrder, MAX_ORDER_LINES, ORDER_NUMBER_PATTERN, createOrder, readSavedOrder, sameContents } from "./orders";
+import { handleQueue } from "./imports-consumer";
+import { canImportOrders } from "./member-role";
 import { type RecordedImport, markSendFailed, markSent, recordImport } from "./import-store";
 import {
   IMPORT_HEADER,
@@ -841,7 +843,7 @@ function createServer(): McpServer {
     },
     async ({ csv, file_name }, ctx) => {
       const tenant = tenantOf(ctx);
-      if (tenant.role !== "admin") return adminOnly("import orders");
+      if (!canImportOrders(tenant.role)) return adminOnly("import orders");
 
       // 1. The file's shape. A problem here records nothing.
       let rows, orders, batches;
@@ -1410,5 +1412,12 @@ export default {
     }
 
     return new Response("Not Found", { status: 404 });
+  },
+
+  // Step 12: Cloudflare calls this with messages from the two queues bound
+  // under `triggers` in cloudflare.config.ts. No request and no token here:
+  // who the work is for comes from each message's tenant envelope.
+  queue(batch) {
+    return handleQueue(batch);
   },
 } satisfies ExportedHandler<Env>;

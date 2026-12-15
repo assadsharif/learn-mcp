@@ -141,7 +141,7 @@ describe("migrateEvery: every tenant database in one run", { timeout: 120_000 },
 describe("no tool knows which tier it is using", () => {
   // The tier and the database are chosen in ONE place, the tenant router in
   // src/db.ts. The tool code must not mention either.
-  it.each(["src/index.ts", "src/sales.ts", "src/orders.ts", "src/members.ts", "src/company.ts", "src/settings.ts"])("%s never mentions the tier or a Hyperdrive binding", (file) => {
+  it.each(["src/index.ts", "src/sales.ts", "src/orders.ts", "src/imports-consumer.ts", "src/import-store.ts", "src/members.ts", "src/company.ts", "src/settings.ts"])("%s never mentions the tier or a Hyperdrive binding", (file) => {
     const code = readFileSync(file, "utf8");
     expect(code).not.toMatch(/\btier\b|dedicated|HYPERDRIVE|db_binding|lookupRoute/);
   });

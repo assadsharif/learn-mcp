@@ -8,7 +8,8 @@
 //     natural keys inside the caller's company (org_id = $1, and row-level
 //     security besides), so another company's customer or product simply
 //     isn't found.
-//   - never a price. Each line's unit_price is copied from the product's
+//   - never a price (only a bulk import may give one: see unitPrice).
+//     Each line's unit_price is copied from the product's
 //     list_price at this moment, in SQL, as designed in step 5: the line
 //     keeps the price actually charged even if the list price changes later.
 //
@@ -27,7 +28,9 @@ export interface NewOrder {
   orderNumber: string;
   orderDate?: string; // 'YYYY-MM-DD'; today (the database's date) when left out
   customerEmail: string;
-  items: { product: string; quantity: number }[];
+  // unitPrice is only ever set by a bulk import (step 12): an old order keeps
+  // the price it was sold at. create_order and submit_draft never pass it.
+  items: { product: string; quantity: number; unitPrice?: string }[];
 }
 
 export interface CreatedOrder {
@@ -40,7 +43,11 @@ export interface CreatedOrder {
   total: number;
 }
 
-export type CreateOrderResult = { ok: true; order: CreatedOrder } | { ok: false; reason: "customer" | "products" | "duplicate"; message: string };
+export type CreateOrderResult =
+  | { ok: true; order: CreatedOrder }
+  | { ok: false; reason: "customer" | "duplicate"; message: string }
+  // `missing`: the product names, as given, that this company doesn't have.
+  | { ok: false; reason: "products"; missing: string[]; message: string };
 
 export async function createOrder(db: Client, orgId: string, input: NewOrder): Promise<CreateOrderResult> {
   // 1. The customer, by email, in this company only.
@@ -71,6 +78,7 @@ export async function createOrder(db: Client, orgId: string, input: NewOrder): P
     return {
       ok: false,
       reason: "products",
+      missing,
       message: `No product named ${missing.map((n) => `"${n}"`).join(", ")}. Nothing was created. Use the exact product name (get_sales_summary by product lists them) and try again.`,
     };
   }
@@ -97,19 +105,20 @@ export async function createOrder(db: Client, orgId: string, input: NewOrder): P
     };
   }
 
-  // 4. The lines, with today's list price copied into unit_price.
+  // 4. The lines, with today's list price copied into unit_price, unless an
+  // import gave the price the line was sold at.
   const lines = (
     await db.query<{ product: string; quantity: number; unit_price: number; line_total: number }>(
       `INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price)
-       SELECT $1, $2, p.product_id, i.quantity, p.list_price
-       FROM jsonb_to_recordset($3::jsonb) AS i(product_id int, quantity int)
+       SELECT $1, $2, p.product_id, i.quantity, coalesce(i.unit_price, p.list_price)
+       FROM jsonb_to_recordset($3::jsonb) AS i(product_id int, quantity int, unit_price numeric)
        JOIN products p ON (p.org_id, p.product_id) = ($1, i.product_id)
        RETURNING (SELECT name FROM products WHERE (org_id, product_id) = ($1, order_items.product_id)) AS product,
                  quantity, unit_price::float8 AS unit_price, (quantity * unit_price)::float8 AS line_total`,
       [
         orgId,
         order.order_id,
-        JSON.stringify(input.items.map((i) => ({ product_id: found.find((p) => p.key === i.product.toLowerCase())!.product_id, quantity: i.quantity }))),
+        JSON.stringify(input.items.map((i) => ({ product_id: found.find((p) => p.key === i.product.toLowerCase())!.product_id, quantity: i.quantity, unit_price: i.unitPrice }))),
       ],
     )
   ).rows;

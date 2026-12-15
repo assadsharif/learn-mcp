@@ -96,3 +96,45 @@ Claude created both queues with `cf queues create` on 2026-12-15, after I approv
 **Migration 012** is applied to the two `step-12-dev` branches only. The two `step-12` branches need it before the deploy (`npm run db:migrate:all`).
 
 **Who did what.** Me (Asad): asked for the tool and decided admins only. Claude: wrote the code, migration and tests, ran the checks and applied the migration to the dev branches.
+
+## Queue consumers (instruction 5)
+
+**What it does.** The Worker's `queue()` handler takes the messages from `bulk_import_orders` and saves the orders. For each message it checks that the import belongs to that company and person, looks up the person's role again in D1, checks the values, saves the good orders through the tenant router, and records every CSV line as imported or failed with a reason. A second consumer handles the dead-letter queue.
+
+**What was added**
+- `src/imports-consumer.ts`: both consumers. Its first comment explains what retries.
+- `src/import-check.ts`: the value checks (dates, quantities, prices, orders whose lines disagree).
+- `src/member-role.ts`: the role lookup, shared by `/mcp` and the consumer, and the one rule for who may import (admins).
+- `forEnvelope` in `src/db.ts`: the tenant router for work with no request behind it.
+- An optional price per line in `createOrder`. `create_order` and `submit_draft` never use it.
+- The dead-letter queue's trigger in `cloudflare.config.ts`.
+- No new migration: 012 already had both tables.
+
+**What retries**
+
+| What happened | Retry? | Why |
+| --- | --- | --- |
+| Neon or Hyperdrive doesn't answer, or the connection drops | Yes | It may work in a minute |
+| D1 can't be read, so the role is unknown | Yes | Not knowing is neither a yes nor a no |
+| The company's database isn't connected to the Worker | Yes | The setup can be fixed. It never falls back to the shared database |
+| A bad date, quantity or price; an unknown customer or product; a number already used | No | The same file gives the same answer. The order fails with a reason |
+| The person was removed or demoted | No | The import is marked refused, with the reason |
+| The import is another company's or another person's | No | Nothing is written |
+| The message isn't in our shape | No | Nothing is written, and it is logged |
+
+The main queue tries 4 times in all, waiting 30, 60, then 90 seconds. The dead-letter consumer also needs Neon, so it tries every 30 minutes, up to 40 times (20 hours). The Workers Free plan keeps a message for 24 hours, not four days.
+
+**Why a repeat never makes a duplicate.** A message's orders and its line records (key: company, import ID, row number) are saved in one transaction, so both are there or neither is. A line that is already recorded is skipped.
+
+**Decisions**
+- An order is saved whole or not at all: one bad line fails its order, never the other orders.
+- The same product twice in one order is refused, not added up, because the two lines may have different prices.
+- If the person is removed mid-import, orders already saved stay. Getting the role back doesn't restart the import.
+
+**Limits to know about**
+- "Today" is the UTC date, so between midnight and 5 a.m. in Pakistan an order dated today is refused as a future date.
+- If Neon stays down for more than 20 hours, the dead-letter message is lost and the import stays unfinished.
+
+**Checks on 2026-12-15.** `npm run typecheck` passes. `npm test`: 925 of 926 pass, and the one failure is still the Hyperdrive placeholder. The tests hand messages to the consumer directly, so the real queues are still untested until the deploy.
+
+**Who did what.** Me (Asad): asked for both consumers. Claude: wrote the code and tests, and ran the checks.

@@ -149,10 +149,26 @@ export default defineConfig({
 				maxConcurrency: 2,
 				// Messages that used up their retries go here instead of being
 				// deleted. On the Workers Free plan every queue, this one included,
-				// keeps a message for only 24 hours and then deletes it, so
-				// instruction 5 adds a consumer for it that marks their rows failed
-				// before then and lets the import finish.
+				// keeps a message for only 24 hours and then deletes it, so the
+				// consumer below marks their rows failed before then and lets the
+				// import finish.
 				deadLetterQueue: "learn-mcp-step-12-order-imports-dlq",
+			}),
+			// The dead-letter queue's own consumer (giveUp in
+			// src/imports-consumer.ts). It saves no orders: it records the rows as
+			// failed, so the import finishes instead of waiting forever.
+			triggers.queue({
+				name: "learn-mcp-step-12-order-imports-dlq",
+				maxBatchSize: 10,
+				maxBatchTimeout: 5,
+				// A message usually lands here because Neon was down, and this
+				// consumer needs Neon too. So it is patient: every 30 minutes, up to
+				// 40 times, which is 20 hours and inside the 24 hours a message
+				// lives. There is no dead-letter queue after this one: a message
+				// that still fails then is gone, and its import stays unfinished.
+				maxRetries: 40,
+				retryDelay: 1800,
+				maxConcurrency: 1,
 			}),
 		],
 		// Classes this Worker exports to Cloudflare (step 11). UserState is one

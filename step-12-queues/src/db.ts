@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
 import { z } from "zod";
-import { type HandlerContext, TIERS, type Tier, tenantOf } from "./tenant-context";
+import { type HandlerContext, TIERS, type TenantEnvelope, type Tier, tenantOf } from "./tenant-context";
 import { errorCode, logEvent } from "./log";
 import { inTenantTransaction } from "./tenant";
 
@@ -38,6 +38,22 @@ export async function forTenant<T>(
   // so the deployed server can be checked in Workers Logs (instruction 8).
   logEvent({ event: "db_route", orgId, tier: route.tier, binding: route.binding, outcome: "ok" });
   return withConnection(route.binding, (db) => inTenantTransaction(db, orgId, (tx) => fn(tx, orgId)));
+}
+
+// The same, for work that runs with no request behind it (step 12: the queue
+// consumer). The company comes from the tenant envelope, which this server put
+// on the message itself, and its database is looked up again now, because it
+// may have changed since. A company that can't be routed is refused here too,
+// never sent to the shared database.
+//
+// This says WHOSE data to open, not that the person may still change it: the
+// caller re-checks that before it writes.
+export async function forEnvelope<T>(envelope: TenantEnvelope, fn: (db: Client, orgId: string) => Promise<T>): Promise<T> {
+  const { orgId } = envelope;
+  const found = await lookupRoute(orgId);
+  if (!found.ok) throw new RoutingError(`The company can't be routed: ${found.reason}.`);
+  logEvent({ event: "db_route", orgId, tier: found.route.tier, binding: found.route.binding, outcome: "ok" });
+  return withConnection(found.route.binding, (db) => inTenantTransaction(db, orgId, (tx) => fn(tx, orgId)));
 }
 
 // --- The tenant router -----------------------------------------------------

@@ -15,13 +15,13 @@
 //              sent to the shared database by default.
 //   requestId  a fresh random ID for this request
 
-import { env } from "cloudflare:workers";
 import { requireMcpAuth } from "@better-auth/mcp";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { MCP_RESOURCE, getAuth } from "./auth";
 import { lookupRoute } from "./db";
 import { errorCode, logEvent } from "./log";
+import { currentRole } from "./member-role";
 import { ROLES, type TenantContext, TenantContextSchema } from "./tenant-context";
 
 // The verified access token's claims we rely on. Better Auth has already
@@ -33,14 +33,6 @@ const ClaimsSchema = z.object({
   scope: z.string().optional(),
   exp: z.number().optional(),
 });
-
-async function currentRole(userId: string, orgId: string): Promise<string | null> {
-  const row = await env.AUTH_DB.prepare(`SELECT "role" FROM "member" WHERE "userId" = ? AND "organizationId" = ?`)
-    .bind(userId, orgId)
-    .first<{ role: string }>();
-  return row?.role ?? null;
-}
-
 
 // A JSON-RPC error the client can show. 403, not 401: the token is fine,
 // but this person may no longer act for this company, so signing in again

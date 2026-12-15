@@ -1,0 +1,104 @@
+/* The order form. Colours come from theme.css (the host's own variables). */
+.form h2 {
+  font-size: 16px;
+  margin: 0 0 10px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.grid .wide {
+  grid-column: 1 / -1;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 500;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: var(--sr-text);
+  background: var(--sr-bg);
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  padding: 6px 8px;
+}
+
+button {
+  background: var(--sr-bg-alt);
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--sr-accent);
+  color: var(--sr-bg);
+  border-color: var(--sr-accent);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+fieldset {
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  padding: 10px;
+  margin: 0 0 12px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 1fr 90px auto;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 5px 8px;
+  border-top: 1px solid var(--sr-border);
+}
+
+.num {
+  text-align: right;
+}
+
+tfoot th,
+tfoot td {
+  font-weight: 600;
+}
+
+.ok {
+  color: var(--sr-success);
+}
+
+/* One column on a narrow phone screen. */
+@media (max-width: 420px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

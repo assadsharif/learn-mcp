@@ -1,0 +1,20 @@
+{
+  // Type-checks the React widgets in widgets/. They run in a browser frame
+  // (DOM, JSX), not in the Worker, so they get their own settings; the main
+  // tsconfig.json keeps the Worker free of browser types.
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "types": ["vite/client"]
+  },
+  "include": ["widgets/**/*.ts", "widgets/**/*.tsx", "vite.widgets.config.ts"]
+}

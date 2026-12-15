@@ -286,8 +286,17 @@ Known limits:
 - One test failed once and the cause was never found (see instruction 6).
 - Step 9's enterprise company has no database until its Hyperdrive config is rebuilt, and step 12 has no enterprise config either.
 
+## File uploads (looking ahead)
+
+Claude wrote this note because I asked it to.
+
+- **Now:** the CSV travels as text inside the `bulk_import_orders` call, so it passes through the model's context. That is why the tool stops at 100,000 bytes and 1,000 rows, and why the model could change or drop rows on the way.
+- **Once clients support MCP's File Uploads extension** (still an experimental draft): the server would give the client a short-lived, pre-signed URL for Cloudflare R2, and the client would send the file straight there. The tool would then receive a reference to the uploaded file instead of the CSV text, so the limits could be much higher.
+- **Where the file would live:** in R2 under a key that starts with `org:<orgId>:`. The server would build that key from the company in the verified token, never from the file or the tool's input, and would refuse a reference to another company's file.
+- **What stays the same:** an uploaded file is still untrusted. The admin check, the size and header checks, the queue, the consumer's checks and `get_import_status` would all stay. The file should be deleted once the import is finished.
+
 ## Practice 
-- 1 A, 2 D, 3 A, 4 C, 5 D, 6 A, 7 A, 8 C, 9 C, 10 A, 11 B, 12 A, 13 B, 14 D, 15 C (score: 13/15)
+- 1 A, 2 D, 3 A, 4 C, 5 D, 6 A, 7 A, 8 C, 9 C, 10 A, 11 B, 12 A, 13 B, 14 D, 15 C (score: 12/15)
 
 ## Reflection
 1. What I learned: I learned how Cloudflare Queues handle background jobs, process bulk imports in batches, and retry failed messages safely.

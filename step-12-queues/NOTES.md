@@ -67,3 +67,32 @@ Claude created both queues with `cf queues create` on 2026-12-15, after I approv
 - Dead-letter queue: `learn-mcp-step-12-order-imports-dlq`. Its own consumer is added in instruction 5.
 
 **Checks.** `npm run typecheck` passes and `env.ORDER_IMPORTS` has the type `Queue`. `npm test`: 789 of 790 pass, and the one failure is still the Hyperdrive placeholder.
+
+## bulk_import_orders (instruction 4)
+
+**What it does.** An admin sends CSV text. The tool checks the file's shape, records the import in Neon, puts the rows on the queue and answers with an import ID. No orders are saved yet: the consumer that saves them is instruction 5, and `get_import_status` is instruction 6.
+
+**What was added**
+- `db/migrations/012_order_imports.sql`: `order_imports` (one row per import) and `order_import_rows` (one row per CSV line once it is handled, for instruction 5). Both have forced row-level security and the company in every key.
+- `src/imports.ts`: the CSV reader, the shape checks, the batches and the queue message's schema.
+- `src/import-store.ts`: the queries on `order_imports`.
+- The tool in `src/index.ts`, and the import ID and batch count in `src/log.ts` (never anything from the file).
+
+**Decisions**
+- Admins only (my decision). A member gets a 403 and nothing is recorded.
+- Header: `order_number,order_date,customer_email,product,quantity`, in that order, with an optional sixth column, `unit_price`.
+- Limits: 100,000 bytes, 1,000 rows, 20 lines per order, 200 characters per value.
+- Up to 50 rows per message. An order is never split between messages, so some batches hold fewer than 50.
+- A broken file shape refuses the whole file. A bad value (unknown customer, wrong date) fails only its own order or row, later, in the consumer.
+- Each message carries the step 7 envelope (company, user, request), and never the role.
+- Annotations: not read-only, not destructive, idempotent, not open-world.
+- The same file sent again by the same person joins the unfinished import. A unique index enforces it, so a double click can't start two.
+- `sent_at` records that the queue accepted the messages. If the Worker stops before that, sending the file again sends the messages instead of answering "already queued" forever.
+
+**Price (my decision, 2026-12-15).** I chose an optional `unit_price` column, so old orders keep the price they were sold at. Where it is empty or left out, the product's list price at import time is used. The consumer (instruction 5) checks the value.
+
+**Checks on 2026-12-15.** `npm run typecheck` passes. `npm test`: 878 of 879 pass, and the one failure is still the Hyperdrive placeholder. The queue is replaced by a spy in these tests, so no message has gone through a real queue yet.
+
+**Migration 012** is applied to the two `step-12-dev` branches only. The two `step-12` branches need it before the deploy (`npm run db:migrate:all`).
+
+**Who did what.** Me (Asad): asked for the tool and decided admins only. Claude: wrote the code, migration and tests, ran the checks and applied the migration to the dev branches.

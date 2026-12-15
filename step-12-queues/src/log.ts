@@ -28,6 +28,10 @@ export interface LogEvent {
   object?: string;
   // How many things an event touched (for example draft lines cleared).
   count?: number;
+  // A bulk import (step 12): its ID and how many queue messages it became.
+  // Never anything from the file.
+  importId?: string;
+  batches?: number;
   outcome: string;
   code?: string;
 }
@@ -43,6 +47,8 @@ export function logEvent(e: LogEvent): void {
     ...(e.binding ? { binding: e.binding } : {}),
     ...(e.object ? { object: e.object } : {}),
     ...(e.count !== undefined ? { count: e.count } : {}),
+    ...(e.importId ? { importId: e.importId } : {}),
+    ...(e.batches !== undefined ? { batches: e.batches } : {}),
     outcome: e.outcome,
     ...(e.code ? { code: e.code } : {}),
     at: new Date().toISOString(),

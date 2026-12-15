@@ -24,6 +24,7 @@ import { COMPARISONS, QUESTIONS, SUMMARY_BY, answerQuestion, compareDesigns, lis
 import { createOrder, readSavedOrder } from "../../src/orders.ts";
 import { readSettings, writeSettings } from "../../src/settings.ts";
 import { readPlaybook, writePlaybook } from "../../src/playbook.ts";
+import { markSendFailed, markSent, recordImport } from "../../src/import-store.ts";
 import { inTenantTransaction, setTenant } from "../../src/tenant.ts";
 import { appUrl, bypassUrl, ownerUrl } from "../test-db.ts";
 import { connect, freshMigratedDb } from "./fresh-db.ts";
@@ -248,6 +249,33 @@ describe("the query check", () => {
         { org_id: ALPHA, rules: 1 },
         { org_id: BRAVO, rules: 5 },
       ]);
+    } finally {
+      await superuser.query("ROLLBACK");
+    }
+  });
+
+  it("bulk_import_orders records and updates only the caller's company itself", async () => {
+    // Without the safety net, and rolled back. Both companies have an import
+    // with the SAME ID, person and file, so a query that forgot its company
+    // filter would find or change BRAVO's too.
+    const file = { userId: "qcheck-user", requestId: "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b", sha256: "c".repeat(64), rows: 1, orders: 1, batches: 1 };
+    const states = async () =>
+      (await superuser.query("SELECT org_id, status, sent_at IS NOT NULL AS sent FROM order_imports WHERE org_id IN ($1, $2) ORDER BY org_id", [ALPHA, BRAVO])).rows;
+    await superuser.query("BEGIN");
+    try {
+      const bravo = await recordImport(superuser, BRAVO, file);
+      // BRAVO's unfinished import isn't mistaken for ALPHA's.
+      const alpha = await recordImport(superuser, ALPHA, file);
+      expect(alpha).toMatchObject({ isNew: true, sent: false });
+      expect(await recordImport(superuser, ALPHA, file)).toEqual({ ...alpha, isNew: false });
+      await superuser.query("UPDATE order_imports SET import_id = $1 WHERE org_id = $2", [bravo.importId, ALPHA]);
+
+      await superuser.query("SAVEPOINT before_updates");
+      await markSent(superuser, ALPHA, bravo.importId);
+      expect(await states()).toEqual([{ org_id: ALPHA, status: "queued", sent: true }, { org_id: BRAVO, status: "queued", sent: false }]);
+      await superuser.query("ROLLBACK TO before_updates");
+      await markSendFailed(superuser, ALPHA, bravo.importId, "qcheck");
+      expect(await states()).toEqual([{ org_id: ALPHA, status: "failed", sent: false }, { org_id: BRAVO, status: "queued", sent: false }]);
     } finally {
       await superuser.query("ROLLBACK");
     }

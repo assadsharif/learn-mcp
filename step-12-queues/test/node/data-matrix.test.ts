@@ -5,7 +5,7 @@
 //
 //   roles:      stockroom_app (the Worker) and stockroom_owner (migrations
 //               and seeds; like neondb_owner minus BYPASSRLS)
-//   tables:     the thirteen company tables (TENANT_TABLES)
+//   tables:     the fifteen company tables (TENANT_TABLES)
 //   companies:  ALPHA (the one we act as) and BRAVO (the other one), each a
 //               copy of the demo sales
 //
@@ -32,6 +32,8 @@ import { connect, freshMigratedDb } from "./fresh-db.ts";
 const NAME = `step12_matrix_${process.pid}_test`;
 const ALPHA = "org_matrix_alpha01";
 const BRAVO = "org_matrix_bravo01";
+// Both companies' seeded import has this ID: the key is (org_id, import_id).
+const IMPORT_ID = "0b0f6a52-1d8e-4c1e-9a53-5c1f0a2b3c4d";
 
 let owner: Client;
 let app: Client;
@@ -48,7 +50,8 @@ let superuser: Client;
 // INSERT and UPDATE on policy_documents, INSERT and DELETE on
 // policy_passages, the only table stockroom_app may DELETE from. Migration
 // 011 adds SELECT, INSERT and UPDATE on public.company_playbook, the same
-// upsert as the settings.)
+// upsert as the settings. Migration 012 adds SELECT, INSERT and UPDATE on
+// order_imports, and SELECT and INSERT on order_import_rows.)
 const APP_CAN_READ = [
   "public.customers",
   "public.categories",
@@ -60,6 +63,8 @@ const APP_CAN_READ = [
   "public.company_playbook",
   "public.policy_documents",
   "public.policy_passages",
+  "public.order_imports",
+  "public.order_import_rows",
   "staging.flat_sales",
 ];
 const APP_CAN_INSERT = [
@@ -69,8 +74,10 @@ const APP_CAN_INSERT = [
   "public.company_playbook",
   "public.policy_documents",
   "public.policy_passages",
+  "public.order_imports",
+  "public.order_import_rows",
 ];
-const APP_CAN_UPDATE = ["public.company_settings", "public.company_playbook", "public.policy_documents"];
+const APP_CAN_UPDATE = ["public.company_settings", "public.company_playbook", "public.policy_documents", "public.order_imports"];
 const APP_CAN_DELETE = ["public.policy_passages"];
 
 interface Ids {
@@ -135,6 +142,13 @@ beforeAll(async () => {
         "INSERT INTO company_playbook (org_id, sales_targets, updated_by) VALUES ($1, ARRAY['Matrix seed target'], 'matrix-seed')",
         [org],
       );
+      // And has started one import, with one line handled (migration 012).
+      await owner.query(
+        `INSERT INTO order_imports (org_id, import_id, created_by, request_id, content_sha256, status, rows_total, orders_total, batches_total)
+         VALUES ($1, $2, 'matrix-seed', gen_random_uuid(), repeat('a', 64), 'running', 2, 1, 1)`,
+        [org, IMPORT_ID],
+      );
+      await owner.query("INSERT INTO order_import_rows (org_id, import_id, row_number, outcome) VALUES ($1, $2, 2, 'imported')", [org, IMPORT_ID]);
       // And has one policy document with one rule (migration 008). The
       // embedding is a fixed placeholder: these tests are about who may see
       // a row, not about search.
@@ -224,6 +238,15 @@ function newRow(table: string, org: string): [string, unknown[]] {
          ON CONFLICT (org_id) DO UPDATE SET sales_targets = EXCLUDED.sales_targets`,
         [org],
       ];
+    case "public.order_imports":
+      return [
+        `INSERT INTO order_imports (org_id, import_id, created_by, request_id, content_sha256, status, rows_total, orders_total, batches_total)
+         VALUES ($1, gen_random_uuid(), 'matrix-probe', gen_random_uuid(), repeat('b', 64), 'queued', 1, 1, 1)`,
+        [org],
+      ];
+    case "public.order_import_rows":
+      // Line 3 of the company's own seeded import: line 2 is taken.
+      return ["INSERT INTO order_import_rows (org_id, import_id, row_number, outcome, reason) VALUES ($1, $2, 3, 'failed', 'Matrix probe')", [org, IMPORT_ID]];
     case "public.policy_documents":
       return ["INSERT INTO policy_documents (org_id, document_id, title) VALUES ($1, 'matrix-probe', 'Matrix Probe')", [org]];
     case "public.policy_passages":

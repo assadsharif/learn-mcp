@@ -12,12 +12,14 @@ import type { Client } from "pg";
 export const CONNECTOR = "stockroom_app";
 
 // Every table that holds company rows: row-level security must be ENABLED and
-// FORCED on each, with only the tenant_isolation policy (migrations 005 to 008, and 011).
+// FORCED on each, with only the tenant_isolation policy (migrations 005 to 008, 011 and 012).
 export const TENANT_TABLES = [
   "public.categories",
   "public.company_playbook",
   "public.company_settings",
   "public.customers",
+  "public.order_import_rows",
+  "public.order_imports",
   "public.order_items",
   "public.orders",
   "public.policy_documents",
@@ -39,7 +41,7 @@ export interface TableSecurity {
   policies: { name: string; command: string; roles: string[]; permissive: boolean; using: string | null; check: string | null }[];
 }
 
-// Exactly what migrations 004, 006, 007, 008, 009 and 011 grant. Anything else is a finding.
+// Exactly what migrations 004, 006, 007, 008, 009, 011 and 012 grant. Anything else is a finding.
 export const EXPECTED_TABLE_PRIVILEGES = [
   "public.categories: SELECT",
   // 011: update_company_playbook saves with one upsert, like the settings.
@@ -50,6 +52,12 @@ export const EXPECTED_TABLE_PRIVILEGES = [
   "public.company_settings: SELECT",
   "public.company_settings: UPDATE",
   "public.customers: SELECT",
+  // 012: bulk imports. A recorded row is never changed: no UPDATE on rows.
+  "public.order_import_rows: INSERT",
+  "public.order_import_rows: SELECT",
+  "public.order_imports: INSERT",
+  "public.order_imports: SELECT",
+  "public.order_imports: UPDATE",
   "public.order_items: INSERT",
   "public.order_items: SELECT",
   "public.orders: INSERT",

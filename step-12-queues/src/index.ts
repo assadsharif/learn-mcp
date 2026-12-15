@@ -4,13 +4,25 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { ROLES, getAuth } from "./auth";
 import { protectMcp } from "./identity";
-import { type HandlerContext, tenantOf } from "./tenant-context";
+import { type HandlerContext, envelopeOf, tenantOf } from "./tenant-context";
 import { MemberSchema, listMembers } from "./members";
 import { MyCompanySchema, getCompanySettings, inviteMember, listMyCompanies, removeMember, updateCompanySettings } from "./company";
 import { type Settings, SettingsSchema } from "./settings";
 import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { type CreatedOrder, MAX_ORDER_LINES, ORDER_NUMBER_PATTERN, createOrder, readSavedOrder, sameContents } from "./orders";
+import { type RecordedImport, markSendFailed, markSent, recordImport } from "./import-store";
+import {
+  IMPORT_HEADER,
+  ImportFormatError,
+  MAX_CSV_BYTES,
+  MAX_IMPORT_ROWS,
+  buildMessages,
+  groupIntoOrders,
+  packIntoBatches,
+  parseImportCsv,
+  sha256Hex,
+} from "./imports";
 import { type Draft, DraftSchema, MAX_QUANTITY, userStateOf } from "./user-state";
 import { limitWriteTools } from "./rate-limit";
 import { openCursor, sealCursor } from "./cursor";
@@ -779,6 +791,121 @@ function createServer(): McpServer {
       if (!result.ok) return toolError(result.message);
       const o = result.order;
       return { content: [{ type: "text", text: `Created ${orderText(o)}` }], structuredContent: { order: o } };
+    },
+  );
+
+  // --- bulk_import_orders (step 12): hand the work to a queue ---------------
+  // The tool checks the file's shape, records the import and puts its rows on
+  // the queue, then answers. The orders themselves are saved later, by this
+  // same Worker's queue consumer.
+  // Annotations:
+  //   readOnlyHint false     it records an import, and orders will follow
+  //   destructiveHint false  it only ever adds orders
+  //   idempotentHint true    the same file again joins the unfinished import;
+  //                          after it has finished, a repeat can't add an
+  //                          order twice, because order numbers are unique
+  //   openWorldHint false    it reaches only Stockroom's own queue and database
+  const QUEUES_WORK = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+  server.registerTool(
+    "bulk_import_orders",
+    {
+      title: "Import orders from CSV",
+      description:
+        "Import many past orders at once into the user's company, from CSV text the user has pasted or attached. Only company admins may do this; for a member it returns a 403 error and changes nothing. " +
+        `The first line must be exactly this header: ${IMPORT_HEADER.join(",")}, with unit_price as an optional sixth column at the end. Then one line per product on an order; lines with the same order_number make one order (at most ${MAX_ORDER_LINES} lines). ` +
+        "Dates are YYYY-MM-DD, and the customers and products must already exist. unit_price is the price the line was sold at (Pakistani rupees); where it is empty or left out, the product's CURRENT list price is used. " +
+        `At most ${MAX_IMPORT_ROWS.toLocaleString("en-US")} rows and ${MAX_CSV_BYTES.toLocaleString("en-US")} bytes; for more, split the file, keeping each order's lines together. ` +
+        "It answers straight away with an import_id while the rows are imported in the background, so never tell the user the orders are saved yet: check with get_import_status, which also lists the rows that failed and why. " +
+        "Pass the user's CSV exactly as given; never invent, fix or drop rows. Sending the same file again while it is being imported returns the same import. Only call it when the user has asked to import this file. For a single order, use create_order.",
+      inputSchema: z.object({
+        csv: z
+          .string()
+          .min(1, { error: "must be the CSV text, starting with the header line" })
+          .max(MAX_CSV_BYTES, {
+            error: `is too large: at most ${MAX_CSV_BYTES.toLocaleString("en-US")} bytes. Nothing was imported. Split it into smaller files, keeping each order's lines together.`,
+          })
+          .describe("The whole CSV as text, header line included, exactly as the user gave it."),
+        file_name: z.string().trim().min(1).max(200).optional().describe("The file's name, if the user gave one, e.g. orders-2025.csv. Only a label."),
+      }),
+      outputSchema: z.object({
+        import_id: z.string(),
+        status: z.enum(["queued", "running"]),
+        rows_queued: z.number().int(),
+        orders: z.number().int(),
+        batches: z.number().int(),
+        // True when this same file was already being imported.
+        already_queued: z.boolean(),
+      }),
+      annotations: QUEUES_WORK,
+    },
+    async ({ csv, file_name }, ctx) => {
+      const tenant = tenantOf(ctx);
+      if (tenant.role !== "admin") return adminOnly("import orders");
+
+      // 1. The file's shape. A problem here records nothing.
+      let rows, orders, batches;
+      try {
+        rows = parseImportCsv(csv);
+        orders = groupIntoOrders(rows);
+        batches = packIntoBatches(orders);
+      } catch (err) {
+        if (err instanceof ImportFormatError) return toolError(`${err.message} Nothing was imported.`);
+        throw err;
+      }
+
+      // 2. Record the import BEFORE sending, so the consumer always finds it.
+      const size = { rows: rows.length, orders: orders.length, batches: batches.length };
+      const sha256 = await sha256Hex(csv);
+      let recorded: RecordedImport;
+      try {
+        recorded = await forTenant(ctx, (db, orgId) =>
+          recordImport(db, orgId, { userId: tenant.userId, requestId: tenant.requestId, fileName: file_name, sha256, ...size }),
+        );
+      } catch (err) {
+        return dbError("bulk_import_orders", ctx, err);
+      }
+      const { importId } = recorded;
+
+      // 3. Send it, unless an earlier identical call already did. If that call
+      // stopped halfway we send again: the consumer skips rows it has already
+      // handled, so a repeated message does no harm.
+      if (!recorded.sent) {
+        const logLine = { event: "import_queued", orgId: tenant.orgId, importId, count: size.rows, batches: size.batches };
+        try {
+          const messages = buildMessages(envelopeOf(tenant), importId, batches);
+          await env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body, contentType: "json" as const })));
+        } catch (err) {
+          logEvent({ ...logLine, outcome: "queue_error", code: errorCode(err) });
+          // If this write fails too, the import stays unsent, and a retry of
+          // the same call sends it.
+          await forTenant(ctx, (db, orgId) => markSendFailed(db, orgId, importId, "The import couldn't be put on the queue. Nothing was imported.")).catch((e) =>
+            logDbFailure("bulk_import_orders", tenant.orgId, e),
+          );
+          return toolError("The import couldn't be put on the queue, so nothing was imported. Wait a moment and try the same call again; that is safe.");
+        }
+        logEvent({ ...logLine, outcome: "ok" });
+        // The messages are on their way whatever happens here. If this write
+        // fails, a repeat of the call only sends them a second time.
+        await forTenant(ctx, (db, orgId) => markSent(db, orgId, importId)).catch((e) => logDbFailure("bulk_import_orders", tenant.orgId, e));
+      }
+
+      const text =
+        (recorded.isNew
+          ? `Import ${importId} is queued: ${size.rows} row(s), ${size.orders} order(s), in ${size.batches} batch(es).`
+          : `This same file is already being imported as ${importId} (${recorded.status}), so no second import was started.`) +
+        " The rows are checked and saved in the background, so they are not all saved yet. Check it with get_import_status and this import_id.";
+      return {
+        content: [{ type: "text", text }],
+        structuredContent: {
+          import_id: importId,
+          status: recorded.status,
+          rows_queued: size.rows,
+          orders: size.orders,
+          batches: size.batches,
+          already_queued: !recorded.isNew,
+        },
+      };
     },
   );
 

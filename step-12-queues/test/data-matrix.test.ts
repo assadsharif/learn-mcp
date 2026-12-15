@@ -37,6 +37,7 @@ const COVERED_TOOLS = [
   "add_policy_document",
   "add_to_draft",
   "answer_business_question",
+  "bulk_import_orders", // checked in test/tenancy/bulk-import.test.ts
   "clear_draft",
   "compare_designs",
   "create_order",

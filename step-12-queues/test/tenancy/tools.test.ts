@@ -4,7 +4,7 @@
 // argument could carry it, B's order numbers, customer and product. Every
 // attempt must show nothing of B and change nothing of B's.
 import { env } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMPARISONS, QUESTIONS, SUMMARY_BY } from "../../src/sales";
 import { callTool, rpc } from "../mcp";
 import { A_MARKERS, type Companies, tracesOfB, twoCompanies } from "./companies";
@@ -13,6 +13,12 @@ let c: Companies;
 
 beforeAll(async () => {
   c = await twoCompanies("tools");
+});
+
+// bulk_import_orders (step 12) must not really queue anything here: these tests
+// look at its answer. What it sends is checked in bulk-import.test.ts.
+beforeEach(() => {
+  vi.spyOn(env.ORDER_IMPORTS, "sendBatch").mockImplementation(async () => ({ metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } }));
 });
 
 // Every field name a model (or an attacker) might try to name a company or
@@ -63,6 +69,10 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
   create_order: () => [
     { order_number: "TENANCY-A-1", customer_email: c.b.customerEmail, items: [{ product: "Cooking Oil 1L", quantity: 1 }], ...spoof() },
     { order_number: "TENANCY-A-2", customer_email: "buy@ayeshatraders.example", items: [{ product: c.b.product, quantity: 1 }], ...spoof() },
+  ],
+  // Step 12: B's customer and product are just text in A's file here.
+  bulk_import_orders: () => [
+    { csv: `order_number,order_date,customer_email,product,quantity\nTENANCY-IMP-1,2025-01-15,${c.b.customerEmail},${c.b.product},1`, ...spoof() },
   ],
   update_company_settings: () => [{ currency: "PKR", ...spoof() }],
   update_company_playbook: () => [{ sales_targets: ["Tenancy target for A"], ...spoof() }],

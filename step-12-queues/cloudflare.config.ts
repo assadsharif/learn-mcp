@@ -50,22 +50,17 @@ export default defineConfig({
 			// as the least-privilege role stockroom_app, with query caching OFF (a
 			// cache keyed on the SQL text doesn't know which company asked).
 			// Step 12 shares nothing with step 11:
-			//   learn-mcp-step-12-prod (NOT CREATED YET, see the placeholder below)
+			//   learn-mcp-step-12-prod
 			//     -> Neon project learn-mcp-step-05, branch step-12 (made from step-11),
 			//     as stockroom_app, caching disabled. The deployed Worker uses this.
-			// Created by you, because its request holds a password: see
-			// docs/cloudflare-cli-with-your-agent.md (Hyperdrive section).
+			// Created at deploy (instruction 7), in the slot freed by deleting step 9's
+			// enterprise config. Its password was never printed or put in this repo.
 			// Locally, the dev server never uses the binding's id: it connects straight
 			// to step-12-dev with the string in .env
 			// (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE).
 			// Never put a dev.connectionString here.
-			//
-			// PLACEHOLDER id (2026-12-15): learn-mcp-step-12-prod is created at deploy
-			// (instruction 7), because the account is at 10 of 10 Hyperdrive configs.
-			// Cloudflare refuses a deploy with this id, and test/node/tenants.test.ts
-			// fails on it, until the real 32-hex id replaces it. Never step 11's id.
 			HYPERDRIVE: bindings.hyperdrive({
-				id: "PENDING-learn-mcp-step-12-prod",
+				id: "38cf9d0165aa448dac9693f68687f405",
 			}),
 			// The enterprise tier (TENANCY.md): a company with its own Neon database
 			// gets its own binding, named HYPERDRIVE_TENANT_<NAME>. The tenants table

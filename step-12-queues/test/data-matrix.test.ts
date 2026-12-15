@@ -45,6 +45,7 @@ const COVERED_TOOLS = [
   "find_products",
   "get_company_playbook",
   "get_company_settings",
+  "get_import_status", // checked in test/tenancy/import-status.test.ts
   "get_sales_summary",
   "invite_member",
   "list_company_members",
@@ -146,7 +147,10 @@ describe("the matrix covers every tool", () => {
     // only the caller's own document".
     // Step 11: submit_draft.order_number names the NEW order, exactly like
     // create_order's (tested in test/draft.test.ts and tenancy/tools.test.ts).
-    expect(idInputs.sort()).toEqual(["add_policy_document.document_id", "create_order.order_number", "submit_draft.order_number"]);
+    // Step 12: get_import_status.import_id DOES look a row up. Another
+    // company's ID, a colleague's and one that exists nowhere get the very
+    // same reply: tested in test/tenancy/import-status.test.ts.
+    expect(idInputs.sort()).toEqual(["add_policy_document.document_id", "create_order.order_number", "get_import_status.import_id", "submit_draft.order_number"]);
   });
 
   it("no tool takes a company, tenant or user as input (step 07)", async () => {

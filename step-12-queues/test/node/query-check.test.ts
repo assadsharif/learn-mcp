@@ -24,7 +24,8 @@ import { COMPARISONS, QUESTIONS, SUMMARY_BY, answerQuestion, compareDesigns, lis
 import { createOrder, readSavedOrder } from "../../src/orders.ts";
 import { readSettings, writeSettings } from "../../src/settings.ts";
 import { readPlaybook, writePlaybook } from "../../src/playbook.ts";
-import { markSendFailed, markSent, recordImport } from "../../src/import-store.ts";
+import { markSendFailed, markSent, recordImport, recordLines } from "../../src/import-store.ts";
+import { readFailedRows, readProgress } from "../../src/import-status.ts";
 import { inTenantTransaction, setTenant } from "../../src/tenant.ts";
 import { appUrl, bypassUrl, ownerUrl } from "../test-db.ts";
 import { connect, freshMigratedDb } from "./fresh-db.ts";
@@ -276,6 +277,31 @@ describe("the query check", () => {
       await superuser.query("ROLLBACK TO before_updates");
       await markSendFailed(superuser, ALPHA, bravo.importId, "qcheck");
       expect(await states()).toEqual([{ org_id: ALPHA, status: "failed", sent: false }, { org_id: BRAVO, status: "queued", sent: false }]);
+    } finally {
+      await superuser.query("ROLLBACK");
+    }
+  });
+
+  it("get_import_status reads only the caller's company and the caller's own imports itself", async () => {
+    // No safety net, rolled back. The same import ID in both companies, and
+    // a second person's import in ALPHA.
+    const file = { userId: "qcheck-user", requestId: "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b", sha256: "d".repeat(64), rows: 2, orders: 2, batches: 1 };
+    const failed = (row: number, reason: string) => ({ row, outcome: "failed" as const, orderNumber: null, reason });
+    await superuser.query("BEGIN");
+    try {
+      const { importId } = await recordImport(superuser, BRAVO, file);
+      const alpha = await recordImport(superuser, ALPHA, file);
+      await superuser.query("UPDATE order_imports SET import_id = $1 WHERE org_id = $2 AND import_id = $3", [importId, ALPHA, alpha.importId]);
+      await recordImport(superuser, ALPHA, { ...file, userId: "qcheck-other" });
+      await recordLines(superuser, ALPHA, importId, [failed(2, "alpha reason")]);
+      await recordLines(superuser, BRAVO, importId, [failed(2, "bravo reason"), failed(3, "bravo reason")]);
+
+      for (const id of [null, importId]) {
+        const found = await readProgress(superuser, ALPHA, "qcheck-user", id);
+        expect(found).toMatchObject([{ import_id: importId, rows_failed: 1, rows_pending: 1 }]);
+      }
+      expect(await readProgress(superuser, ALPHA, "qcheck-other", importId)).toEqual([]);
+      expect(await readFailedRows(superuser, ALPHA, importId)).toEqual([{ row: 2, order_number: null, reason: "alpha reason" }]);
     } finally {
       await superuser.query("ROLLBACK");
     }

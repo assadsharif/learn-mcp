@@ -74,6 +74,8 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
   bulk_import_orders: () => [
     { csv: `order_number,order_date,customer_email,product,quantity\nTENANCY-IMP-1,2025-01-15,${c.b.customerEmail},${c.b.product},1`, ...spoof() },
   ],
+  // Looking up B's real import is tested in import-status.test.ts.
+  get_import_status: () => [spoof(), { import_id: crypto.randomUUID(), ...spoof() }],
   update_company_settings: () => [{ currency: "PKR", ...spoof() }],
   update_company_playbook: () => [{ sales_targets: ["Tenancy target for A"], ...spoof() }],
   invite_member: () => [{ email: `invitee.tools@tenancy.test`, ...spoof() }],

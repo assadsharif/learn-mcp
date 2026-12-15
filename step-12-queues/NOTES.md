@@ -138,3 +138,24 @@ The main queue tries 4 times in all, waiting 30, 60, then 90 seconds. The dead-l
 **Checks on 2026-12-15.** `npm run typecheck` passes. `npm test`: 925 of 926 pass, and the one failure is still the Hyperdrive placeholder. The tests hand messages to the consumer directly, so the real queues are still untested until the deploy.
 
 **Who did what.** Me (Asad): asked for both consumers. Claude: wrote the code and tests, and ran the checks.
+
+## get_import_status (instruction 6)
+
+**What it does.** With an import ID, it answers how many rows are done, failed and pending, whether the import has finished, why it stopped if it did, and why rows failed. Without an ID, it lists the caller's 5 newest imports.
+
+**What was added**
+- `src/import-status.ts`: the queries and the failure summary.
+- The read-only tool in `src/index.ts`. No new migration.
+
+**Who sees what**
+- Only imports the signed-in user started. I predicted that a member should see an admin's import too. The step asks for the signed-in user's imports only, so Claude followed the step.
+- A colleague's import, another company's import and an ID that doesn't exist all get the same "no import with that ID" answer, so nobody can find out that an import exists.
+- Someone demoted after starting an import can still read its status.
+
+**Keeping it small.** It shows the first 20 failed rows, with rows that have their own problem first, and counts all the failures by kind of reason (at most 10 kinds). In a test with 1,000 failed rows, the failure summary stays under 4,000 characters.
+
+**Checks on 2026-12-15.** `npm run typecheck` passes. `npm test`: 945 of 946 pass, and the one failure is still the Hyperdrive placeholder.
+
+**One test failure, cause not found.** In the first full run, the "5 newest imports" test failed once: it got 5 imports, but not the expected 5 in the expected order. It ran after another test had timed out. The next full run passed with that test unchanged, and four tries at recreating the timeout didn't bring it back. Claude also watched the test database's clock, since the list is sorted by time, and saw no jump. The query already had a fixed order for imports with the same time, so a tie does not explain it. The test now sets its own times instead of relying on the clock, and also checks the tie. The status tests then passed 20 times in a row. Look at it again if it comes back.
+
+**Who did what.** Me (Asad): asked for the tool and answered the prediction question. Claude: wrote the code and tests, and ran the checks.

@@ -11,6 +11,7 @@ import { type Settings, SettingsSchema } from "./settings";
 import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
 import { type CreatedOrder, MAX_ORDER_LINES, ORDER_NUMBER_PATTERN, createOrder, readSavedOrder, sameContents } from "./orders";
+import { FailuresSchema, ImportProgressSchema, MAX_FAILED_ROWS, RECENT_IMPORTS, nextStep, progressText, readFailedRows, readProgress, summarizeFailures } from "./import-status";
 import { handleQueue } from "./imports-consumer";
 import { canImportOrders } from "./member-role";
 import { type RecordedImport, markSendFailed, markSent, recordImport } from "./import-store";
@@ -908,6 +909,66 @@ function createServer(): McpServer {
           already_queued: !recorded.isNew,
         },
       };
+    },
+  );
+
+  // --- get_import_status (step 12): what became of it -----------------------
+  // Any role may call it, because it only ever shows imports the caller
+  // started. Not found, a colleague's and another company's import get one
+  // and the same answer, so nobody can find out that an import exists.
+  server.registerTool(
+    "get_import_status",
+    {
+      title: "Check an order import",
+      description:
+        "Check how an import started with bulk_import_orders is going: rows done, rows failed and why, and whether it has finished. It shows only imports this user started, not their colleagues'. " +
+        `Give the import_id, or leave it out to list the user's ${RECENT_IMPORTS} newest imports. ` +
+        `If many rows failed, it counts them by reason and shows the first ${MAX_FAILED_ROWS}; "row" is the line in the CSV file, where the header is line 1. ` +
+        "While an import isn't finished, tell the user how far it is instead of calling this again and again.",
+      inputSchema: z.object({
+        import_id: z
+          .uuid({ error: "must be the import_id that bulk_import_orders returned; leave it out to list the newest imports" })
+          .optional()
+          .describe("The import_id from bulk_import_orders. Leave out to list the user's newest imports."),
+      }),
+      // With an ID: import, and failures if any row failed. Without: recent.
+      outputSchema: z.object({
+        import: ImportProgressSchema.optional(),
+        failures: FailuresSchema.optional(),
+        recent: z.array(ImportProgressSchema).optional(),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ import_id }, ctx) => {
+      let found, failedRows;
+      try {
+        ({ found, failedRows } = await forTenant(ctx, async (db, orgId) => {
+          const found = await readProgress(db, orgId, tenantOf(ctx).userId, import_id ?? null);
+          const one = import_id ? found[0] : undefined;
+          return { found, failedRows: one && one.rows_failed > 0 ? await readFailedRows(db, orgId, one.import_id) : [] };
+        }));
+      } catch (err) {
+        return dbError("get_import_status", ctx, err);
+      }
+
+      if (!import_id) {
+        const recent = found.map(({ sent: _sent, ...progress }) => progress);
+        const text = recent.length === 0 ? "This user has started no imports in this company." : recent.map(progressText).join("\n");
+        return { content: [{ type: "text", text }], structuredContent: { recent } };
+      }
+      if (!found[0]) return toolError("No import with that ID among the imports this user started. Check the ID, or leave it out to list their newest imports.");
+
+      const { sent, ...progress } = found[0];
+      const failures = failedRows.length > 0 ? summarizeFailures(failedRows) : undefined;
+      const lines = [progressText(progress), nextStep(progress, sent)];
+      if (failures) {
+        lines.push("Failed rows:", ...failures.first_rows.map((r) => `- line ${r.row}${r.order_number ? ` (order ${r.order_number})` : ""}: ${r.reason}`));
+        if (failures.more_rows > 0) {
+          lines.push(`...and ${failures.more_rows} more. By reason:`, ...failures.by_reason.map((g) => `- ${g.rows} row(s): ${g.reason}`));
+          if (failures.more_reasons > 0) lines.push(`...and ${failures.more_reasons} other reason(s).`);
+        }
+      }
+      return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: { import: progress, ...(failures ? { failures } : {}) } };
     },
   );
 

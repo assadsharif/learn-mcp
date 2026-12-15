@@ -48,3 +48,22 @@ Each branch's parent was read back after it was created.
 
 - **Me (Asad):** asked for the setup, and approved the four branch deletions.
 - **Claude:** ran all the commands: the copy and renames, the D1 database, KV namespace and Neon branches, the git-ignored connection files, and the checks and tests.
+
+## Queues (instruction 3)
+
+Claude created both queues with `cf queues create` on 2026-12-15, after I approved it, and read them back with `cf queues list`. Both keep messages for 24 hours (`message_retention_period` 86400). They have no producer or consumer attached until the Worker is deployed.
+
+| Queue | Name | ID |
+| --- | --- | --- |
+| Dead-letter queue (created first) | `learn-mcp-step-12-order-imports-dlq` | `6ac814341f204c3181299b9f484ae0e0` |
+| Order imports | `learn-mcp-step-12-order-imports` | `66312ca08e584948ad67af77e8257d20` |
+
+**Consumer settings** in `cloudflare.config.ts`, written by Claude:
+- Batch size: up to 10 messages per call.
+- Batch timeout: 5 seconds, if the batch isn't full sooner.
+- Retries: 3 after the first try.
+- Retry delay: 30 seconds.
+- Concurrency: at most 2 consumer calls at once.
+- Dead-letter queue: `learn-mcp-step-12-order-imports-dlq`. Its own consumer is added in instruction 5.
+
+**Checks.** `npm run typecheck` passes and `env.ORDER_IMPORTS` has the type `Queue`. `npm test`: 789 of 790 pass, and the one failure is still the Hyperdrive placeholder.

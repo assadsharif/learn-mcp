@@ -1,4 +1,4 @@
-import { bindings, defineConfig, exports } from "cf/config";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
 
 // Step 12's Worker, configured for the Cloudflare CLI (cf). `cf dev`,
 // `cf deploy`, `cf workers types`, the Vite plugin and the Vitest plugin all
@@ -111,7 +111,50 @@ export default defineConfig({
 			// deterministic stand-in in src/embedding.ts). vitest.config.ts sets
 			// "test", so unit tests and CI need no network and no login.
 			EMBEDDER: bindings.text("bge-m3"),
+
+			// Step 12: the PRODUCER side of the order-import queue. The
+			// bulk_import_orders tool calls env.ORDER_IMPORTS.sendBatch(...) to put
+			// import batches on it and answers at once. The queue's name carries
+			// the step number: a queue has ONE consumer, so a later step that
+			// copies this file with the same name would take this step's messages.
+			// `cf dev` and the tests run a local copy of the queue.
+			ORDER_IMPORTS: bindings.queue({ name: "learn-mcp-step-12-order-imports" }),
 		},
+		// Step 12: the CONSUMER side. Cloudflare calls this Worker's queue()
+		// handler (src/index.ts, next to fetch) with batches from the queue, so
+		// the same Worker that serves /mcp does the background writing.
+		triggers: [
+			triggers.queue({
+				name: "learn-mcp-step-12-order-imports",
+				// Up to 10 messages per call. Each message holds about 50 rows (whole
+				// orders only), so one call handles about 500 rows with few Neon
+				// connections. Cloudflare's default is 10; the maximum is 100.
+				maxBatchSize: 10,
+				// Or after 5 seconds, whichever comes first, so a small import (one
+				// or two messages) doesn't sit waiting for a full batch. Default 5,
+				// maximum 60.
+				maxBatchTimeout: 5,
+				// A message whose write keeps failing for a passing reason (Neon
+				// waking up, a dropped connection) is tried again up to 3 times,
+				// then moved to the dead-letter queue below. Rows that can never
+				// work (a bad date, an unknown product) are NOT retried: the consumer
+				// records them as failed and acks.
+				maxRetries: 3,
+				// Wait 30 seconds before a retry, so a sleeping Neon has time to wake.
+				// The consumer can ask for longer with msg.retry({ delaySeconds }).
+				retryDelay: 30,
+				// At most 2 consumer calls at once, so Hyperdrive and Neon only ever
+				// get a couple of connections from imports. Unset, Cloudflare scales
+				// consumers up with the backlog.
+				maxConcurrency: 2,
+				// Messages that used up their retries go here instead of being
+				// deleted. On the Workers Free plan every queue, this one included,
+				// keeps a message for only 24 hours and then deletes it, so
+				// instruction 5 adds a consumer for it that marks their rows failed
+				// before then and lets the import finish.
+				deadLetterQueue: "learn-mcp-step-12-order-imports-dlq",
+			}),
+		],
 		// Classes this Worker exports to Cloudflare (step 11). UserState is one
 		// Durable Object per signed-in person in a company (src/user-state.ts),
 		// with SQLite storage, which Cloudflare recommends for every new class

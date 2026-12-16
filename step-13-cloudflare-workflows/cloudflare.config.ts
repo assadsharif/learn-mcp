@@ -53,17 +53,15 @@ export default defineConfig({
 			//   learn-mcp-step-13-prod
 			//     -> Neon project learn-mcp-step-05, branch step-13 (made from step-12),
 			//     as stockroom_app, caching disabled. The deployed Worker uses this.
-			// NOT CREATED YET: the account is at 10 of 10 Hyperdrive configs, so it is
-			// created at deploy (instruction 6). Until then the all-zeros id below
-			// is a placeholder. No test catches it (it has the shape of a real id),
-			// but the deploy will refuse it until the real learn-mcp-step-13-prod id
-			// is put here. Its password is never printed or put in this repo.
+			// Created on 2026-12-16, at deploy (instruction 6). The account was at 10
+			// of 10 Hyperdrive configs, so Asad chose to delete step 8's enterprise
+			// config to make room. Its password is never printed or put in this repo.
 			// Locally, the dev server never uses the binding's id: it connects straight
 			// to step-13-dev with the string in .env
 			// (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE).
 			// Never put a dev.connectionString here.
 			HYPERDRIVE: bindings.hyperdrive({
-				id: "00000000000000000000000000000000",
+				id: "fe310606f209438595968256ce407b60",
 			}),
 			// The enterprise tier (TENANCY.md): a company with its own Neon database
 			// gets its own binding, named HYPERDRIVE_TENANT_<NAME>. The tenants table

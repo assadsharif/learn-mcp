@@ -19,6 +19,9 @@ beforeAll(async () => {
 // look at its answer. What it sends is checked in bulk-import.test.ts.
 beforeEach(() => {
   vi.spyOn(env.ORDER_IMPORTS, "sendBatch").mockImplementation(async () => ({ metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } }));
+  // Nor start a real report run (step 13): the run itself is tested in
+  // sales-report-workflow.test.ts, and its tools in sales-report-tools.test.ts.
+  vi.spyOn(env.SALES_REPORT, "create").mockImplementation(async () => ({}) as WorkflowInstance);
 });
 
 // Every field name a model (or an attacker) might try to name a company or
@@ -76,6 +79,10 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
   ],
   // Looking up B's real import is tested in import-status.test.ts.
   get_import_status: () => [spoof(), { import_id: crypto.randomUUID(), ...spoof() }],
+  // Step 13: a report for A's own company; B's real report is looked up in
+  // sales-report-tools.test.ts.
+  start_sales_report: () => [{ year: 2025, ...spoof() }],
+  get_report_status: () => [spoof(), { report_id: crypto.randomUUID(), ...spoof() }],
   update_company_settings: () => [{ currency: "PKR", ...spoof() }],
   update_company_playbook: () => [{ sales_targets: ["Tenancy target for A"], ...spoof() }],
   invite_member: () => [{ email: `invitee.tools@tenancy.test`, ...spoof() }],

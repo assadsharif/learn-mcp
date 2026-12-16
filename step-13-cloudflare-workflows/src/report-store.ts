@@ -53,6 +53,8 @@ export interface RecordedReport {
   reportId: string;
   status: ReportStatus;
   isNew: boolean;
+  // Who started it: the caller for a new report, maybe a colleague otherwise.
+  createdBy: string;
 }
 
 // Adds a report as `queued`, or returns the company's unfinished report for
@@ -66,17 +68,17 @@ export async function createReport(db: Client, orgId: string, r: NewReport): Pro
      ON CONFLICT (org_id, year) WHERE status IN ('queued', 'running', 'waiting_approval') DO NOTHING`,
     [orgId, reportId, r.year, r.userId, r.requestId],
   );
-  if (added.rowCount === 1) return { reportId, status: "queued", isNew: true };
+  if (added.rowCount === 1) return { reportId, status: "queued", isNew: true, createdBy: r.userId };
 
-  const { rows } = await db.query<{ report_id: string; status: ReportStatus }>(
-    `SELECT report_id, status FROM sales_reports
+  const { rows } = await db.query<{ report_id: string; status: ReportStatus; created_by: string }>(
+    `SELECT report_id, status, created_by FROM sales_reports
      WHERE org_id = $1 AND year = $2 AND status IN ('queued', 'running', 'waiting_approval')`,
     [orgId, r.year],
   );
   const existing = rows[0];
   // It finished between the two queries. Starting again makes a new report.
   if (!existing) throw new Error("The earlier report for this year finished just now.");
-  return { reportId: existing.report_id, status: existing.status, isNew: false };
+  return { reportId: existing.report_id, status: existing.status, isNew: false, createdBy: existing.created_by };
 }
 
 // The report a Workflow run was started for, locked for this transaction, so
@@ -230,4 +232,68 @@ export async function saveSummary(db: Client, orgId: string, reportId: string, s
     [orgId, reportId, JSON.stringify(ReportSummarySchema.parse(summary))],
   );
   return rowCount === 1;
+}
+
+// --- Reading reports back (get_report_status, step 13 instruction 4) --------
+
+// How many reports get_report_status lists when no ID is given.
+export const RECENT_REPORTS = 5;
+
+export const ReportViewSchema = z.object({
+  report_id: z.string(),
+  year: z.number().int(),
+  status: z.enum(REPORT_STATUSES),
+  current_step: z.string().nullable(),
+  // Why it was refused, expired or failed.
+  reason: z.string().nullable(),
+  started_by_you: z.boolean(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type ReportView = z.infer<typeof ReportViewSchema>;
+
+export interface StoredReport extends ReportView {
+  summary: ReportSummary | null;
+}
+
+// One report of the caller's company by ID, or the newest few. Any member of
+// the company may see its reports (they are the company's sales, which every
+// member already sees through get_sales_summary). Another company's report,
+// like one that doesn't exist, is simply not found.
+export async function readReports(db: Client, orgId: string, userId: string, reportId: string | null): Promise<StoredReport[]> {
+  const { rows } = await db.query<{
+    report_id: string;
+    year: number;
+    status: ReportStatus;
+    current_step: string | null;
+    reason: string | null;
+    created_by: string;
+    created_at: string;
+    updated_at: string;
+    summary: unknown;
+  }>(
+    `SELECT report_id, year, status, current_step, reason, created_by,
+            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+            to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at,
+            summary
+     FROM sales_reports
+     WHERE org_id = $1 AND ($2::uuid IS NULL OR report_id = $2::uuid)
+     ORDER BY created_at DESC, report_id
+     LIMIT ${RECENT_REPORTS}`,
+    [orgId, reportId],
+  );
+  return rows.map((r) => {
+    const summary = ReportSummarySchema.safeParse(r.summary);
+    return {
+      report_id: r.report_id,
+      year: r.year,
+      status: r.status,
+      current_step: r.current_step,
+      reason: r.reason,
+      started_by_you: r.created_by === userId,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+      summary: summary.success ? summary.data : null,
+    };
+  });
 }

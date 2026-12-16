@@ -90,6 +90,7 @@ describe("the limit through /mcp", () => {
     create_order: { order_number: "RL-1", customer_email: "buy@ayeshatraders.example", items: [{ product: "Cooking Oil 1L", quantity: 1 }] },
     invite_member: { email: "rl.invitee@example.test" },
     remove_member: { email: "rl.nobody@example.test" },
+    start_sales_report: { year: 2025 },
     submit_draft: { order_number: "RL-2" },
     update_company_playbook: { sales_targets: ["A probe target"] },
     update_company_settings: { currency: "PKR" },

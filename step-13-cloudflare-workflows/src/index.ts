@@ -16,6 +16,19 @@ import { handleQueue } from "./imports-consumer";
 import { canImportOrders } from "./member-role";
 import { type RecordedImport, markSendFailed, markSent, recordImport } from "./import-store";
 import {
+  RECENT_REPORTS,
+  type RecordedReport,
+  ReportSummarySchema,
+  type ReportSummary,
+  type ReportView,
+  ReportViewSchema,
+  type StoredReport,
+  createReport,
+  readReports,
+  stopReport,
+} from "./report-store";
+import { type ReportParams, runIdOf } from "./sales-report-workflow";
+import {
   IMPORT_HEADER,
   ImportFormatError,
   MAX_CSV_BYTES,
@@ -969,6 +982,209 @@ function createServer(): McpServer {
         }
       }
       return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: { import: progress, ...(failures ? { failures } : {}) } };
+    },
+  );
+
+  // --- Year-end sales reports (step 13, instruction 4) ----------------------
+  // start_sales_report records the report in Neon and starts a run of the
+  // generate_sales_report Workflow (src/sales-report-workflow.ts), then
+  // answers at once: the year is added up in the background, step by step.
+  // get_report_status reads the report back from Neon, the real record, and
+  // adds the run's live state while it is still working.
+  //
+  // Governance (step-13 workflow plan, G1 to G3):
+  //   - the run's params are the step 7 tenant envelope (company, user,
+  //     request) from the verified token, never a role, never tool input;
+  //   - every query, here and in each Workflow step, goes through the tenant
+  //     router (forTenant / forEnvelope);
+  //   - reports are found by (company, report ID) under row-level security,
+  //     so another company's report ID gets the same "not found" as a
+  //     made-up one, and its run is never looked up.
+
+  // Annotations for start_sales_report:
+  //   readOnlyHint false     it records a report and starts a job
+  //   destructiveHint false  it only ever adds a report
+  //   idempotentHint true    starting the same year again while one is
+  //                          unfinished returns that one
+  //   openWorldHint false    it reaches only Stockroom's own database and Workflow
+  const STARTS_JOB = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+  const STATUS_WORDS: Record<ReportView["status"], string> = {
+    queued: "starting",
+    running: "adding up the year",
+    waiting_approval: "finished and waiting for an admin's approval before it is published",
+    published: "approved and published",
+    refused: "stopped (refused)",
+    expired: "stopped: nobody approved it in time",
+    failed: "stopped: it failed",
+  };
+
+  const summaryText = (s: ReportSummary) =>
+    [
+      `${s.year}: revenue Rs ${s.revenue} from ${s.orders} order(s), ${s.units} unit(s).`,
+      s.topProducts.length > 0 ? `Top products: ${s.topProducts.map((p) => `${p.name} (Rs ${p.revenue})`).join(", ")}.` : "",
+      s.topCustomers.length > 0 ? `Top customers: ${s.topCustomers.map((c) => `${c.name} (Rs ${c.revenue})`).join(", ")}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+  const reportText = (r: StoredReport) =>
+    [
+      `Report ${r.report_id} for ${r.year} is ${STATUS_WORDS[r.status]}.`,
+      r.status === "running" || r.status === "queued" ? `Current step: ${r.current_step ?? "not started yet"}.` : "",
+      r.reason ? `Reason: ${r.reason}` : "",
+      r.summary && (r.status === "waiting_approval" || r.status === "published") ? summaryText(r.summary) : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+  server.registerTool(
+    "start_sales_report",
+    {
+      title: "Start a year-end sales report",
+      description:
+        "Start building the user's company's year-end sales report for one calendar year (January to December): totals by month, product and customer, and the top five products and customers, in Pakistani rupees. " +
+        "Any member of the company may start one. It answers straight away with a report_id and run_id while the year is added up in the background, which can take a minute, so never tell the user the figures are ready yet: check with get_report_status. " +
+        "Once built, the report waits for an admin's approval before it is published. Starting the same year again while a report for it is unfinished returns that report instead of a second one. " +
+        "Only call it when the user asks for a year-end or annual sales report.",
+      inputSchema: z.object({
+        year: z
+          .number()
+          .int({ error: "must be a whole year, for example 2025" })
+          .min(2000, { error: "must be 2000 or later" })
+          .max(2100, { error: "must be this year or earlier" })
+          .describe("The calendar year to report on, for example 2025. Not a future year."),
+      }),
+      outputSchema: z.object({
+        report_id: z.string(),
+        run_id: z.string(),
+        year: z.number().int(),
+        status: ReportViewSchema.shape.status,
+        // True when an unfinished report for this year already existed.
+        already_started: z.boolean(),
+      }),
+      annotations: STARTS_JOB,
+    },
+    async ({ year }, ctx) => {
+      const tenant = tenantOf(ctx);
+      const thisYear = new Date().getUTCFullYear();
+      if (year > thisYear) return toolError(`${year} hasn't happened yet, so there is nothing to report. Choose ${thisYear} or an earlier year.`);
+
+      // 1. Record the report BEFORE starting the run, so the run always finds it.
+      let recorded: RecordedReport;
+      try {
+        recorded = await forTenant(ctx, (db, orgId) => createReport(db, orgId, { userId: tenant.userId, requestId: tenant.requestId, year }));
+      } catch (err) {
+        return dbError("start_sales_report", ctx, err);
+      }
+      const { reportId } = recorded;
+      const runId = runIdOf(reportId);
+
+      // 2. Start the run: for a new report, or for the caller's own report
+      // whose earlier start call stopped before the run was created. A
+      // colleague's unfinished report is only reported, never restarted with
+      // this caller's identity.
+      if (recorded.status === "queued" && recorded.createdBy === tenant.userId) {
+        const logLine = { event: "report_started", orgId: tenant.orgId, reportId };
+        const params: ReportParams = { tenant: envelopeOf(tenant), reportId, year };
+        try {
+          await env.SALES_REPORT.create({ id: runId, params });
+          logEvent({ ...logLine, outcome: "ok" });
+        } catch (err) {
+          // The run may already exist (an earlier identical call created it).
+          const exists = await env.SALES_REPORT.get(runId).then(
+            () => true,
+            () => false,
+          );
+          if (!exists) {
+            logEvent({ ...logLine, outcome: "workflow_error", code: errorCode(err) });
+            await forTenant(ctx, (db, orgId) => stopReport(db, orgId, reportId, "failed", "The report's job couldn't be started. Start it again.")).catch((e) =>
+              logDbFailure("start_sales_report", tenant.orgId, e),
+            );
+            return toolError("The report couldn't be started, so nothing was added up. Wait a moment and try the same call again; that is safe.");
+          }
+        }
+      }
+
+      const text = recorded.isNew
+        ? `Started the ${year} sales report ${reportId} (run ${runId}). The year is being added up in the background, so the figures aren't ready yet. Check it with get_report_status and this report_id.`
+        : `A ${year} report is already ${STATUS_WORDS[recorded.status]} as ${reportId}, so no second one was started. Check it with get_report_status and this report_id.`;
+      return {
+        content: [{ type: "text", text }],
+        structuredContent: { report_id: reportId, run_id: runId, year, status: recorded.status, already_started: !recorded.isNew },
+      };
+    },
+  );
+
+  // The run's live state while a report is being built. Cloudflare keeps a
+  // finished run for only 3 days on the free plan, so this is extra detail,
+  // never the answer: Neon is. Any problem reading it just leaves it out.
+  async function liveRunStatus(reportId: string): Promise<string | undefined> {
+    try {
+      return (await (await env.SALES_REPORT.get(runIdOf(reportId))).status()).status;
+    } catch {
+      return undefined;
+    }
+  }
+
+  const ReportOutput = ReportViewSchema.extend({
+    run_id: z.string(),
+    // The Workflow run's own state (queued, running, waiting, errored...),
+    // only while the report is being built.
+    run_status: z.string().optional(),
+    summary: ReportSummarySchema.optional(),
+  });
+
+  server.registerTool(
+    "get_report_status",
+    {
+      title: "Check a sales report",
+      description:
+        "Check a year-end sales report started with start_sales_report: its status, the step it is on, why it stopped if it did, and, once it is built, a short summary (revenue in Pakistani rupees, orders, units, the top products and customers). " +
+        `Give the report_id, or leave it out to list the company's ${RECENT_REPORTS} newest reports. Any member of the company can see the company's reports. ` +
+        "While a report is still being built, tell the user how far it is instead of calling this again and again.",
+      inputSchema: z.object({
+        report_id: z
+          .uuid({ error: "must be the report_id that start_sales_report returned; leave it out to list the newest reports" })
+          .optional()
+          .describe("The report_id from start_sales_report. Leave out to list the company's newest reports."),
+      }),
+      // With an ID: that report. Without: the newest reports (no summaries).
+      outputSchema: z.object({
+        report: ReportOutput.optional(),
+        recent: z.array(ReportViewSchema.extend({ run_id: z.string() })).optional(),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ report_id }, ctx) => {
+      const tenant = tenantOf(ctx);
+      let found: StoredReport[];
+      try {
+        found = await forTenant(ctx, (db, orgId) => readReports(db, orgId, tenant.userId, report_id ?? null));
+      } catch (err) {
+        return dbError("get_report_status", ctx, err);
+      }
+
+      if (!report_id) {
+        const recent = found.map(({ summary: _summary, ...view }) => ({ ...view, run_id: runIdOf(view.report_id) }));
+        const text = recent.length === 0 ? "This company has no sales reports yet. Start one with start_sales_report." : found.map(reportText).join("\n");
+        return { content: [{ type: "text", text }], structuredContent: { recent } };
+      }
+      // Not found, and another company's report, get the very same answer.
+      const one = found[0];
+      if (!one) return toolError("No sales report with that ID in this company. Check the ID, or leave it out to list the newest reports.");
+
+      // The run is looked up only AFTER Neon has shown the report is this company's.
+      const building = one.status === "queued" || one.status === "running";
+      const run_status = building ? await liveRunStatus(one.report_id) : undefined;
+      const { summary, ...view } = one;
+      const report = {
+        ...view,
+        run_id: runIdOf(one.report_id),
+        ...(run_status ? { run_status } : {}),
+        ...(summary && (one.status === "waiting_approval" || one.status === "published") ? { summary } : {}),
+      };
+      return { content: [{ type: "text", text: reportText(one) }], structuredContent: { report } };
     },
   );
 

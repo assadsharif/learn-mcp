@@ -46,6 +46,7 @@ const COVERED_TOOLS = [
   "get_company_playbook",
   "get_company_settings",
   "get_import_status", // checked in test/tenancy/import-status.test.ts
+  "get_report_status", // checked in test/tenancy/sales-report-tools.test.ts
   "get_sales_summary",
   "invite_member",
   "list_company_members",
@@ -54,6 +55,7 @@ const COVERED_TOOLS = [
   "open_order_form",
   "remove_member",
   "search_sales_policy",
+  "start_sales_report", // checked in test/tenancy/sales-report-tools.test.ts
   "submit_draft",
   "update_company_playbook",
   "update_company_settings",
@@ -150,7 +152,16 @@ describe("the matrix covers every tool", () => {
     // Step 12: get_import_status.import_id DOES look a row up. Another
     // company's ID, a colleague's and one that exists nowhere get the very
     // same reply: tested in test/tenancy/import-status.test.ts.
-    expect(idInputs.sort()).toEqual(["add_policy_document.document_id", "create_order.order_number", "get_import_status.import_id", "submit_draft.order_number"]);
+    // Step 13: get_report_status.report_id looks a report up too. Another
+    // company's ID and one that exists nowhere get the very same reply:
+    // tested in test/tenancy/sales-report-tools.test.ts.
+    expect(idInputs.sort()).toEqual([
+      "add_policy_document.document_id",
+      "create_order.order_number",
+      "get_import_status.import_id",
+      "get_report_status.report_id",
+      "submit_draft.order_number",
+    ]);
   });
 
   it("no tool takes a company, tenant or user as input (step 07)", async () => {

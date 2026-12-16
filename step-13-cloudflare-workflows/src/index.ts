@@ -27,7 +27,7 @@ import {
   readReports,
   stopReport,
 } from "./report-store";
-import { type ReportParams, runIdOf } from "./sales-report-workflow";
+import { APPROVAL_EVENT, type Approval, type ReportParams, runIdOf } from "./sales-report-workflow";
 import {
   IMPORT_HEADER,
   ImportFormatError,
@@ -1012,7 +1012,7 @@ function createServer(): McpServer {
   const STATUS_WORDS: Record<ReportView["status"], string> = {
     queued: "starting",
     running: "adding up the year",
-    waiting_approval: "finished and waiting for an admin's approval before it is published",
+    waiting_approval: "finished and waiting for an admin's approval (approve_report) before it is published",
     published: "approved and published",
     refused: "stopped (refused)",
     expired: "stopped: nobody approved it in time",
@@ -1045,7 +1045,7 @@ function createServer(): McpServer {
       description:
         "Start building the user's company's year-end sales report for one calendar year (January to December): totals by month, product and customer, and the top five products and customers, in Pakistani rupees. " +
         "Any member of the company may start one. It answers straight away with a report_id and run_id while the year is added up in the background, which can take a minute, so never tell the user the figures are ready yet: check with get_report_status. " +
-        "Once built, the report waits for an admin's approval before it is published. Starting the same year again while a report for it is unfinished returns that report instead of a second one. " +
+        "Once built, the report waits up to 7 days for an admin to approve it with approve_report before it is published. Starting the same year again while a report for it is unfinished returns that report instead of a second one. " +
         "Only call it when the user asks for a year-end or annual sales report.",
       inputSchema: z.object({
         year: z
@@ -1185,6 +1185,87 @@ function createServer(): McpServer {
         ...(summary && (one.status === "waiting_approval" || one.status === "published") ? { summary } : {}),
       };
       return { content: [{ type: "text", text: reportText(one) }], structuredContent: { report } };
+    },
+  );
+
+  // --- approve_report (step 13, instruction 5) -------------------------------
+  // Sends the approval event the run is waiting for. Admins only, checked
+  // here from the role protectMcp read from D1 for THIS request. The run
+  // checks again, right before publishing, that the approver is still an
+  // admin and the starter still a member (src/sales-report-workflow.ts), so
+  // a demotion or removal after this call still stops the publish.
+  // An admin may approve a report they started (Asad's decision); the log
+  // records it as selfApproved.
+  // Annotations:
+  //   readOnlyHint false     it approves, and the report is then published
+  //   destructiveHint false  publishing changes no figures and deletes nothing
+  //   idempotentHint true    approving an already published report changes nothing
+  //   openWorldHint false    it reaches only Stockroom's own database and Workflow
+  const APPROVES = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+  server.registerTool(
+    "approve_report",
+    {
+      title: "Approve a sales report",
+      description:
+        "Approve a year-end sales report that is built and waiting for approval, so it is published. Only company admins may do this; for a member it returns a 403 error and changes nothing. " +
+        "Only call it when an admin has clearly said to approve this report, after they have seen its summary from get_report_status (amounts in Pakistani rupees). It answers at once; the report is published a moment later, after the server checks again that the approver is still an admin and the person who started it is still a member. Check the result with get_report_status.",
+      inputSchema: z.object({
+        report_id: z
+          .uuid({ error: "must be the report_id from start_sales_report or get_report_status" })
+          .describe("The report_id of the report to approve."),
+      }),
+      outputSchema: z.object({
+        report_id: z.string(),
+        // approved: the event was sent and the report is being published.
+        // already_published: nothing to do.
+        result: z.enum(["approved", "already_published"]),
+      }),
+      annotations: APPROVES,
+    },
+    async ({ report_id }, ctx) => {
+      const tenant = tenantOf(ctx);
+      if (tenant.role !== "admin") return adminOnly("approve reports");
+
+      let found: StoredReport[];
+      try {
+        found = await forTenant(ctx, (db, orgId) => readReports(db, orgId, tenant.userId, report_id));
+      } catch (err) {
+        return dbError("approve_report", ctx, err);
+      }
+      // Not found, and another company's report, get the very same answer,
+      // and that company's run is never touched.
+      const report = found[0];
+      if (!report) return toolError("No sales report with that ID in this company. Check the ID with get_report_status.");
+      if (report.status === "published") {
+        return {
+          content: [{ type: "text", text: `Report ${report_id} is already published. Nothing changed.` }],
+          structuredContent: { report_id, result: "already_published" as const },
+        };
+      }
+      if (report.status !== "waiting_approval") {
+        return toolError(`Report ${report_id} can't be approved: it is ${STATUS_WORDS[report.status]}. Only a report waiting for approval can be approved.`);
+      }
+
+      const payload: Approval = { approverUserId: tenant.userId, requestId: tenant.requestId };
+      const logLine = { event: "report_approved", orgId: tenant.orgId, reportId: report_id, selfApproved: report.started_by_you };
+      try {
+        const run = await env.SALES_REPORT.get(runIdOf(report_id));
+        await run.sendEvent({ type: APPROVAL_EVENT, payload });
+      } catch (err) {
+        logEvent({ ...logLine, outcome: "workflow_error", code: errorCode(err) });
+        return toolError("The approval couldn't be delivered to the report's job, so nothing was published. Wait a moment and try the same call again; that is safe.");
+      }
+      logEvent({ ...logLine, outcome: "ok" });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Approved report ${report_id}. It is published once the server has checked again that you are still an admin and its starter is still a member. Check it with get_report_status.`,
+          },
+        ],
+        structuredContent: { report_id, result: "approved" as const },
+      };
     },
   );
 

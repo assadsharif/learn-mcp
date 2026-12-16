@@ -83,6 +83,7 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
   // sales-report-tools.test.ts.
   start_sales_report: () => [{ year: 2025, ...spoof() }],
   get_report_status: () => [spoof(), { report_id: crypto.randomUUID(), ...spoof() }],
+  approve_report: () => [{ report_id: crypto.randomUUID(), ...spoof() }],
   update_company_settings: () => [{ currency: "PKR", ...spoof() }],
   update_company_playbook: () => [{ sales_targets: ["Tenancy target for A"], ...spoof() }],
   invite_member: () => [{ email: `invitee.tools@tenancy.test`, ...spoof() }],

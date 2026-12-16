@@ -297,3 +297,16 @@ export async function readReports(db: Client, orgId: string, userId: string, rep
     };
   });
 }
+
+// Publishes an approved report. Only a report still waiting for approval is
+// published, so a repeated publish step finds it already published and
+// changes nothing.
+export async function publishReport(db: Client, orgId: string, reportId: string, approverId: string): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE sales_reports
+     SET status = 'published', approved_by = $3, approved_at = now(), published_at = now(), current_step = 'publish', updated_at = now()
+     WHERE org_id = $1 AND report_id = $2 AND status = 'waiting_approval'`,
+    [orgId, reportId, approverId],
+  );
+  return rowCount === 1;
+}

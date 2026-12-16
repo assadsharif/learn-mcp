@@ -85,6 +85,7 @@ describe("the limit through /mcp", () => {
   const WRITE_CALLS: Record<string, Record<string, unknown>> = {
     add_policy_document: { document_id: "rl-probe", title: "Probe", rules: "1. A probe rule.\n" },
     add_to_draft: { product: "Cooking Oil 1L", quantity: 1 },
+    approve_report: { report_id: "6d1c2b3a-4e5f-4a7b-8c9d-0e1f2a3b4c5d" },
     bulk_import_orders: { csv: "order_number,order_date,customer_email,product,quantity\nRL-3,2025-01-15,buy@ayeshatraders.example,Cooking Oil 1L,1" },
     clear_draft: {},
     create_order: { order_number: "RL-1", customer_email: "buy@ayeshatraders.example", items: [{ product: "Cooking Oil 1L", quantity: 1 }] },

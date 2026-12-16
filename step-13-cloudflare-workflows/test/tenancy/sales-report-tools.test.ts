@@ -1,5 +1,5 @@
-// start_sales_report and get_report_status through the real /mcp endpoint
-// (step 13, instruction 4). The Workflow runs for real here (Cloudflare's
+// start_sales_report, get_report_status and approve_report through the real
+// /mcp endpoint (step 13, instructions 4 and 5). The Workflow runs for real here (Cloudflare's
 // local Workflows), watched with the Workflow test helpers.
 //
 // What is proven:
@@ -10,7 +10,9 @@
 //   - get_report_status shows the step, the reason and, once built, the summary;
 //   - another company's report ID gets exactly the answer a made-up ID gets,
 //     and another company's list never shows it;
-//   - a run that can't be started leaves the report failed, with a reason.
+//   - a run that can't be started leaves the report failed, with a reason;
+//   - only an admin can approve; approving publishes, and again changes nothing;
+//   - another company's admin can't approve A's report: same answer as a made-up ID.
 import { introspectWorkflow } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -56,7 +58,7 @@ describe("the report tools", () => {
     expect(await rowOf(started.report_id)).toMatchObject({ created_by: c.aMember.userId });
 
     const [run] = await wf.get();
-    await run!.waitForStatus("complete");
+    await run!.waitForStepResult({ name: "save-report" });
 
     const reply = await status(c.aMember.token, { report_id: started.report_id });
     const report = reply.result?.structuredContent?.report as Report;
@@ -65,6 +67,35 @@ describe("the report tools", () => {
     expect(report.summary!.orders).toBeGreaterThan(0);
     expect(textOf(reply)).toContain("waiting for an admin's approval");
     expect(textOf(reply)).toContain("Top products:");
+
+    // Instruction 5. A member can't approve: 403, and nothing changes.
+    const byMember = await callTool(c.aMember.token, "approve_report", { report_id: started.report_id });
+    expect(byMember.result?.isError).toBe(true);
+    expect(textOf(byMember)).toContain("403");
+    // B's admin gets exactly what a made-up ID gets.
+    const byB = await callTool(c.bAdmin.accessToken, "approve_report", { report_id: started.report_id });
+    const madeUp = await callTool(c.bAdmin.accessToken, "approve_report", { report_id: crypto.randomUUID() });
+    expect(byB.result?.isError).toBe(true);
+    expect(textOf(byB)).toBe(textOf(madeUp));
+    expect((await status(c.aMember.token, { report_id: started.report_id })).result?.structuredContent?.report).toMatchObject({ status: "waiting_approval" });
+
+    // A's admin approves: the run wakes, re-checks both people, and publishes.
+    const approved = await callTool(c.aAdmin.accessToken, "approve_report", { report_id: started.report_id });
+    expect(approved.result?.isError, textOf(approved)).toBeFalsy();
+    expect(approved.result?.structuredContent).toEqual({ report_id: started.report_id, result: "approved" });
+    await run!.waitForStatus("complete");
+    const after = (await status(c.aMember.token, { report_id: started.report_id })).result?.structuredContent?.report as Report;
+    expect(after).toMatchObject({ status: "published" });
+    expect(after.summary).toMatchObject({ year: 2026 });
+
+    // Approving again changes nothing.
+    const again = await callTool(c.aAdmin.accessToken, "approve_report", { report_id: started.report_id });
+    expect(again.result?.structuredContent).toEqual({ report_id: started.report_id, result: "already_published" });
+  });
+
+  it("approve_report has the right annotations", async () => {
+    const tools = (await rpc(c.aAdmin.accessToken, "tools/list", {})).result?.tools ?? [];
+    expect(tools.find((t) => t.name === "approve_report")?.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   });
 
   it("starting the same year again returns the same report and starts no second run", async () => {
@@ -74,7 +105,7 @@ describe("the report tools", () => {
     const again = await start(c.aMember.token, 2025);
     expect(again).toMatchObject({ report_id: first.report_id, already_started: true });
     expect(await wf.get()).toHaveLength(1);
-    await (await wf.get())[0]!.waitForStatus("complete");
+    await (await wf.get())[0]!.waitForStepResult({ name: "save-report" });
   });
 
   it("refuses a future year, and records nothing", async () => {
@@ -116,5 +147,11 @@ describe("the report tools", () => {
     const list = (await status(c.aMember.token)).result?.structuredContent?.recent as (Report & { year: number })[];
     const failed = list.find((r) => r.year === 2024);
     expect(failed).toMatchObject({ status: "failed", reason: expect.stringContaining("couldn't be started") });
+
+    // A failed report can't be approved.
+    vi.restoreAllMocks();
+    const approve = await callTool(c.aAdmin.accessToken, "approve_report", { report_id: failed!.report_id });
+    expect(approve.result?.isError).toBe(true);
+    expect(textOf(approve)).toContain("Only a report waiting for approval can be approved");
   });
 });

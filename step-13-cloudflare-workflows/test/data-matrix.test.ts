@@ -37,6 +37,7 @@ const COVERED_TOOLS = [
   "add_policy_document",
   "add_to_draft",
   "answer_business_question",
+  "approve_report", // checked in test/tenancy/sales-report-tools.test.ts
   "bulk_import_orders", // checked in test/tenancy/bulk-import.test.ts
   "clear_draft",
   "compare_designs",
@@ -152,11 +153,12 @@ describe("the matrix covers every tool", () => {
     // Step 12: get_import_status.import_id DOES look a row up. Another
     // company's ID, a colleague's and one that exists nowhere get the very
     // same reply: tested in test/tenancy/import-status.test.ts.
-    // Step 13: get_report_status.report_id looks a report up too. Another
+    // Step 13: get_report_status.report_id and approve_report.report_id look a report up too. Another
     // company's ID and one that exists nowhere get the very same reply:
     // tested in test/tenancy/sales-report-tools.test.ts.
     expect(idInputs.sort()).toEqual([
       "add_policy_document.document_id",
+      "approve_report.report_id",
       "create_order.order_number",
       "get_import_status.import_id",
       "get_report_status.report_id",

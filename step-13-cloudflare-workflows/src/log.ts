@@ -36,6 +36,8 @@ export interface LogEvent {
   // names from the report.
   reportId?: string;
   step?: string;
+  // An admin approved a report they started themselves (allowed, recorded).
+  selfApproved?: boolean;
   outcome: string;
   code?: string;
 }
@@ -55,6 +57,7 @@ export function logEvent(e: LogEvent): void {
     ...(e.batches !== undefined ? { batches: e.batches } : {}),
     ...(e.reportId ? { reportId: e.reportId } : {}),
     ...(e.step ? { step: e.step } : {}),
+    ...(e.selfApproved !== undefined ? { selfApproved: e.selfApproved } : {}),
     outcome: e.outcome,
     ...(e.code ? { code: e.code } : {}),
     at: new Date().toISOString(),

@@ -24,9 +24,9 @@ export default defineConfig({
 			// http://localhost:8787 for local runs. BETTER_AUTH_SECRET is a secret:
 			// .dev.vars locally, `npx cf workers secrets update BETTER_AUTH_SECRET`
 			// (run by you, in your own terminal) when deployed.
-			// TODO before deploy: replace <SUBDOMAIN> with the workers.dev subdomain of
-			// the Cloudflare account step 14 deploys to.
-			BETTER_AUTH_URL: bindings.text("https://learn-mcp-step-14.<SUBDOMAIN>.workers.dev"),
+			// Step 14 deploys to a second Cloudflare account, because the first one is at
+			// the free plan's limits, so its workers.dev subdomain differs from step 13's.
+			BETTER_AUTH_URL: bindings.text("https://learn-mcp-step-14.asad-misrani-sharif.workers.dev"),
 			// SSO_IDP_ORIGINS (step 07, instruction 6): the identity providers a
 			// company may link for single sign-on, comma-separated HTTPS origins such
 			// as "https://acme.okta.com". Only vetted IdPs go here: Better Auth also
@@ -38,16 +38,14 @@ export default defineConfig({
 
 			// Better Auth's database: users, sessions, OAuth clients and tokens,
 			// companies and memberships. Auth data only; business data goes to Neon.
-			// Its own database, learn-mcp-step-14-auth.
-			// TODO before deploy: NOT CREATED YET. The all-zeros id is a placeholder;
-			// put the real one here and in the auth:migrate:* scripts in package.json.
+			// Its own database, learn-mcp-step-14-auth (created by Claude with cf after your OK).
 			// Its migrations are in ./migrations. The CLI config has no
 			// migrations folder setting, so the package.json scripts pass it:
 			// `cf d1 migrations apply <database-id> --dir migrations` (add
 			// --local for the local copy; without it, cf writes to the remote database).
 			AUTH_DB: bindings.d1({
 				name: "learn-mcp-step-14-auth",
-				id: "00000000-0000-0000-0000-000000000000",
+				id: "30cd7cc0-70f9-4375-8881-ef89727e4a07",
 			}),
 
 			// Business data lives in Neon Postgres, reached ONLY through Hyperdrive,
@@ -96,11 +94,10 @@ export default defineConfig({
 			// A short-lived copy of each company's settings (step 07, instruction 5).
 			// Neon is the source of truth; every key is org:<orgId>:settings, built
 			// only by tenantKey() in src/tenant-context.ts.
-			// Its own namespace, learn-mcp-step-14-settings.
-			// TODO before deploy: NOT CREATED YET. The all-zeros id is a placeholder.
+			// Its own namespace, learn-mcp-step-14-settings (created by Claude with cf after your OK).
 			// `cf dev` and the tests use a local KV store, not this namespace.
 			SETTINGS_CACHE: bindings.kv({
-				id: "00000000000000000000000000000000",
+				id: "03cfccc6c73e43cd86825189971528b8",
 			}),
 
 			// Workers AI (step 08, instruction 4): turns a question or a policy

@@ -2,10 +2,10 @@ Live MCP URL: https://learn-mcp-step-14.asad-misrani-sharif.workers.dev/mcp
 
 # Step 14 notes: Tasks
 
-> Claude wrote this draft from the work log. Lines marked **TO DO (Asad)** are mine to fill in.
+> Claude drafted these notes from the work log. The reflection is in my own words.
 
-Route: **TO DO (Asad)** Semester edition / On my own / FDE Hackathon (keep one)
-Hours: **TO DO (Asad)** in class ___ · at home ___ · total ___
+Route: FDE Hackathon
+Hours: in class 2 · at home 10 to 12 · total 12 to 14
 
 ## What was built and how to run it
 
@@ -95,11 +95,9 @@ Each client signs in as its own company. Both had to be registered before they c
 
 ## Practice
 
-Practice: **TO DO (Asad)**
+Practice: score 9/15 (the letters were not written down)
 
 ## Reflection
-
-**TO DO (Asad): three lines in my own words.**
 
 - What I learned: I learned how the MCP Tasks extension handles long-running jobs by connecting task handles with Cloudflare Workflow instances, allowing clients to track progress, retrieve results, and cancel tasks.
 - What was hard, and how I got past it: The challenging part was understanding task lifecycle management, tenant ownership checks, cancellation, and handling user confirmation through input_required. I worked through these concepts by understanding how Tasks and Workflows work together.

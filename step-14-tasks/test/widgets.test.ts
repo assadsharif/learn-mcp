@@ -66,6 +66,9 @@ describe("widgets as ui:// resources", () => {
     expect(uriOf("list_orders")).toBe(WIDGETS.ordersTable.uri);
     expect(uriOf("get_sales_summary")).toBe(WIDGETS.salesChart.uri);
     expect(uriOf("open_order_form")).toBe(WIDGETS.orderForm.uri);
+    // The report tools share one screen (step 14); approving one shows none.
+    for (const tool of ["generate_sales_report", "start_sales_report", "get_report_status"]) expect(uriOf(tool), tool).toBe(WIDGETS.taskStatus.uri);
+    expect(uriOf("approve_report")).toBeUndefined();
     // The form calls create_order through the host; create_order itself shows no widget.
     expect(uriOf("create_order")).toBeUndefined();
     // Opening the form changes nothing.

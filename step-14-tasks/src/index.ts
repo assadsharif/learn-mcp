@@ -1031,6 +1031,7 @@ function createServer(): McpServer {
         already_started: z.boolean(),
       }),
       annotations: STARTS_JOB,
+      _meta: { ui: { resourceUri: WIDGETS.taskStatus.uri } },
     },
     async ({ year }, ctx) => {
       const tenant = tenantOf(ctx);
@@ -1103,6 +1104,7 @@ function createServer(): McpServer {
         already_started: z.boolean().optional(),
       }),
       annotations: STARTS_JOB,
+      _meta: { ui: { resourceUri: WIDGETS.taskStatus.uri } },
     },
     async ({ from_month, to_month, confirm_large }, ctx) => {
       const tenant = envelopeOf(tenantOf(ctx));
@@ -1168,6 +1170,7 @@ function createServer(): McpServer {
         recent: z.array(ReportViewSchema.extend({ run_id: z.string() })).optional(),
       }),
       annotations: READ_ONLY,
+      _meta: { ui: { resourceUri: WIDGETS.taskStatus.uri } },
     },
     async ({ report_id }, ctx) => {
       const tenant = tenantOf(ctx);

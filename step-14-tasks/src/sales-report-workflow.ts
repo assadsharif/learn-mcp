@@ -1,5 +1,6 @@
-// The generate_sales_report Workflow (step 13, instruction 3): adds up one
-// company's year of sales, a month at a time, and saves the report to Neon.
+// The sales report Workflow (step 13, instruction 3; step 14 made it the engine
+// behind the generate_sales_report task): adds up one company's sales for 1
+// to 24 months, a month at a time, and saves the report to Neon.
 //
 // A Workflow is a list of named steps. Cloudflare saves what each finished
 // step returns, so after a crash or a redeploy the run carries on from the
@@ -13,12 +14,20 @@
 //                   updates (src/report-store.ts): the second run finds the
 //                   report already running (same write) or already refused
 //                   (no write).
-//   month-01..12    one "page" of the year each. Postgres adds up the month and
+//   check-size      (step 14) more than 12 months, and nobody has confirmed yet?
+//                   A guarded update to awaiting_size_confirmation; a second
+//                   run finds it already there (same write).
+//   wait-for-size   (step 14) not a step.do: like wait-for-approval below.
+//   recheck-member  (step 14) the yes arrived, maybe a day later: is the starter
+//                   still a member? In ONE step: cancel, or move back to
+//                   running. Both are guarded updates.
+//   month-YYYY-MM   one "page" of the report each. Named after the month, so a
+//                   replay builds the same names. Postgres adds up the month and
 //                   UPSERTS the lines on their key, so a second run rewrites
 //                   the same keys with the same sums. Nothing is ever added
 //                   to a running total in JavaScript, which a repeat would
 //                   count twice.
-//   year-totals     sums the saved month lines into whole-year lines, again
+//   totals          sums the saved month lines into whole-report lines, again
 //                   as an upsert, and reads the summary back: same input,
 //                   same output.
 //   save-report     a guarded update to waiting_approval with the summary;
@@ -28,6 +37,8 @@
 //   publish         re-checks both people and publishes, in ONE transaction:
 //                   publishing is a guarded update (only a report still
 //                   waiting is published), so a second run changes nothing.
+//   size-timeout    (step 14, only when nobody answered within a day) a guarded
+//                   update to cancelled.
 //   stop-report     (only when something went wrong) a guarded update to
 //                   refused or failed; a second run changes nothing.
 //
@@ -36,9 +47,15 @@
 //     request) and never a role: rights are looked up again when used.
 //   - Every query goes through forEnvelope (src/db.ts): the tenant router,
 //     row-level security, a new connection per step (Workflows rule for
-//     Hyperdrive). This file never imports the database driver.
+//     Hyperdrive). This file imports only the driver's Client TYPE, never the driver.
 //   - The starter's membership is checked again when the run starts, and a
 //     report that isn't this company's is left alone.
+//   - Step 14: the starter's membership is checked again in EVERY step that
+//     writes figures, in the same step as the write, so someone removed in
+//     the middle of a long report gets nothing more added up in their name.
+//   - Cancelling (tasks/cancel) marks the row in Neon first and then
+//     terminates the run. Should the terminate fail, the next step's guarded
+//     update finds the report cancelled and the run ends by itself.
 //   - The approval is an event that only approve_report sends, after it has
 //     checked the caller is an admin of the report's company. The Workflow
 //     still trusts nothing in it: right before publishing it asks the
@@ -57,41 +74,43 @@
 // and the run ends the report as expired.
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
+import type { Client } from "pg";
 import { z } from "zod";
 import { forEnvelope } from "./db";
 import { errorCode, logEvent } from "./log";
 import { currentRole } from "./member-role";
+import { CONFIRM_ABOVE_MONTHS, MONTH_PATTERN, countMonths, monthsOf } from "./report-range";
 import {
-  MONTHS,
-  type Month,
   type ReportSummary,
   type StopStatus,
+  askToConfirmSize,
+  cancelReport,
   lockReport,
   markStep,
   publishReport,
   saveSummary,
+  sizeConfirmed,
   stopReport,
   writeMonthLines,
-  writeYearTotals,
+  writeTotals,
 } from "./report-store";
-import { TenantEnvelopeSchema } from "./tenant-context";
+import { type TenantEnvelope, TenantEnvelopeSchema } from "./tenant-context";
 
 // The names in cloudflare.config.ts. The Workflow's name carries the step
 // number, like the queues, so a later step's Workflow never shares its runs.
 export const SALES_REPORT_WORKFLOW = "learn-mcp-step-14-sales-report";
 
-// What start_sales_report (instruction 4) passes when it creates a run.
+// What src/report-start.ts passes when it creates a run.
 export const ReportParamsSchema = z.object({
   tenant: TenantEnvelopeSchema,
   reportId: z.uuid(),
-  year: z.number().int().min(2000).max(2100),
+  fromMonth: z.string().regex(MONTH_PATTERN),
+  toMonth: z.string().regex(MONTH_PATTERN),
+  // True only when the app can't show the question (no elicitation) and the
+  // user already said yes in the chat (generate_sales_report's confirm_large).
+  sizeConfirmed: z.boolean().default(false),
 });
-export type ReportParams = z.infer<typeof ReportParamsSchema>;
-
-// The run's ID is the report's ID with a prefix, so the report row in Neon is
-// the map from company to run. IDs are random: nobody can guess another
-// company's run.
-export const runIdOf = (reportId: string): string => `rpt-${reportId}`;
+export type ReportParams = z.input<typeof ReportParamsSchema>;
 
 // Every database step: 5 more tries if it throws (Neon waking up, a dropped
 // connection), waiting 10 s, then 20 s, 40 s... and each try cut off after a
@@ -104,8 +123,12 @@ export const DB_STEP: WorkflowStepConfig = {
 
 export const STEP = {
   checkStarter: "check-starter",
-  month: (m: Month) => `month-${String(m).padStart(2, "0")}`,
-  yearTotals: "year-totals",
+  checkSize: "check-size",
+  waitForSize: "wait-for-size",
+  sizeTimeout: "size-timeout",
+  recheckMember: "recheck-member",
+  month: (month: string) => `month-${month}`, // "2026-03"
+  totals: "totals",
   saveReport: "save-report",
   waitForApproval: "wait-for-approval",
   publish: "publish",
@@ -127,6 +150,15 @@ export type Approval = z.infer<typeof ApprovalSchema>;
 // Workflows allows 1 second to 365 days; the default would be 24 hours.
 export const APPROVAL_TIMEOUT = "7 days";
 
+// Step 14. The answer to "this is a big report, go ahead?". Only the task
+// store (src/tasks.ts) sends it, after checking who is answering; a "no"
+// never reaches the run, because the store cancels it instead.
+export const SIZE_EVENT = "size-confirmed";
+export const SizeAnswerSchema = z.object({ confirmed: z.literal(true) });
+export const SIZE_TIMEOUT = "1 day";
+
+export const NOT_CONFIRMED = "Nobody confirmed in time that this large report should run, so it was cancelled. Start it again.";
+export const DECLINED = "You chose not to run it.";
 export const NOT_A_MEMBER = "The person who started this report is no longer a member of the company.";
 export const GAVE_UP = "The server couldn't build this report after several tries. Start it again.";
 export const APPROVER_NOT_ADMIN = "The person who approved this report is no longer an admin of the company, so it was not published.";
@@ -135,7 +167,7 @@ export const BAD_APPROVAL = "The approval couldn't be read, so the report was no
 export const EXPIRED = "Nobody approved this report within 7 days, so it was not published. Start it again.";
 
 // What a run ends with (its `output` in the Workflow's status).
-export type RunOutcome = { reportId: string; outcome: "published" | "refused" | "expired" | "stopped" | "mismatch" };
+export type RunOutcome = { reportId: string; outcome: "published" | "refused" | "expired" | "cancelled" | "stopped" | "mismatch" };
 
 export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
   async run(event: WorkflowEvent<ReportParams>, step: WorkflowStep): Promise<RunOutcome> {
@@ -145,6 +177,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     const parsed = ReportParamsSchema.safeParse(event.payload);
     if (!parsed.success) throw new NonRetryableError("This report run was started with bad parameters.");
     const p = parsed.data;
+    const range = { from: p.fromMonth, to: p.toMonth };
     const { orgId } = p.tenant;
     const log = (name: string, outcome: string, code?: string) =>
       logEvent({ event: "report_step", orgId, reportId: p.reportId, step: name, outcome, ...(code ? { code } : {}) });
@@ -156,7 +189,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         forEnvelope(p.tenant, async (db, org) => {
           const report = await lockReport(db, org, p.reportId);
           // Not this company's report, or not this person's: write nothing.
-          if (!report || report.createdBy !== p.tenant.userId || report.year !== p.year) return "mismatch" as const;
+          if (!report || report.createdBy !== p.tenant.userId || report.range.from !== range.from || report.range.to !== range.to) return "mismatch" as const;
           if (report.status !== "queued" && report.status !== "running") return "stopped" as const;
           if ((await currentRole(p.tenant.userId, org)) === null) {
             await stopReport(db, org, p.reportId, "refused", NOT_A_MEMBER);
@@ -169,26 +202,57 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       log(STEP.checkStarter, start);
       if (start !== "ok") return { reportId: p.reportId, outcome: start };
 
-      // 2. The year, one month (page) at a time. Each month's sums are saved
-      //    by its own step, so a failure in November doesn't redo January.
-      for (const month of MONTHS) {
+      // 2. A big report: stop and ask its starter first (step 14). The run
+      //    sleeps, at no cost, until the task store sends the yes.
+      if (countMonths(range) > CONFIRM_ABOVE_MONTHS && !p.sizeConfirmed) {
+        const asked = await step.do(STEP.checkSize, DB_STEP, () => forEnvelope(p.tenant, (db, org) => askToConfirmSize(db, org, p.reportId, STEP.checkSize)));
+        log(STEP.checkSize, asked ? "ok" : "stopped");
+        if (!asked) return { reportId: p.reportId, outcome: "stopped" };
+
+        const answer = await step.waitForEvent(STEP.waitForSize, { type: SIZE_EVENT, timeout: SIZE_TIMEOUT }).catch(() => null);
+        if (answer === null || !SizeAnswerSchema.safeParse(answer.payload).success) {
+          await step.do(STEP.sizeTimeout, DB_STEP, () => forEnvelope(p.tenant, (db, org) => cancelReport(db, org, p.reportId, NOT_CONFIRMED)));
+          log(STEP.waitForSize, "cancelled");
+          return { reportId: p.reportId, outcome: "cancelled" };
+        }
+
+        const resumed = await step.do(STEP.recheckMember, DB_STEP, () =>
+          forEnvelope(p.tenant, async (db, org) => {
+            if ((await currentRole(p.tenant.userId, org)) === null) {
+              await cancelReport(db, org, p.reportId, NOT_A_MEMBER);
+              return "cancelled" as const;
+            }
+            return (await sizeConfirmed(db, org, p.reportId, STEP.recheckMember)) ? ("ok" as const) : ("stopped" as const);
+          }),
+        );
+        log(STEP.recheckMember, resumed);
+        if (resumed !== "ok") return { reportId: p.reportId, outcome: resumed };
+      }
+
+      // Runs before every write of figures, in the same transaction's step:
+      // false when the report was stopped or cancelled meanwhile, or when its
+      // starter has left the company (then it is cancelled here).
+      const mayGoOn = async (db: Client, org: string, name: string): Promise<boolean> => {
+        if ((await currentRole(p.tenant.userId, org)) === null) {
+          await cancelReport(db, org, p.reportId, NOT_A_MEMBER);
+          return false;
+        }
+        return markStep(db, org, p.reportId, name);
+      };
+
+      // 3. One month (page) at a time. Each month's sums are saved by its own
+      //    step, so a failure in November doesn't redo January.
+      for (const [i, month] of monthsOf(range).entries()) {
         const name = STEP.month(month);
         const done = await step.do(name, DB_STEP, () =>
-          forEnvelope(p.tenant, async (db, org) => {
-            // Stopped meanwhile? Then add nothing.
-            if (!(await markStep(db, org, p.reportId, name))) return null;
-            return writeMonthLines(db, org, p.reportId, p.year, month);
-          }),
+          forEnvelope(p.tenant, async (db, org) => ((await mayGoOn(db, org, name)) ? writeMonthLines(db, org, p.reportId, month, i + 1) : null)),
         );
         if (done === null) return { reportId: p.reportId, outcome: "stopped" };
       }
 
-      // 3. Whole-year product and customer totals, and the summary.
-      const summary: ReportSummary | null = await step.do(STEP.yearTotals, DB_STEP, () =>
-        forEnvelope(p.tenant, async (db, org) => {
-          if (!(await markStep(db, org, p.reportId, STEP.yearTotals))) return null;
-          return writeYearTotals(db, org, p.reportId, p.year);
-        }),
+      //    Whole-report product and customer totals, and the summary.
+      const summary: ReportSummary | null = await step.do(STEP.totals, DB_STEP, () =>
+        forEnvelope(p.tenant, async (db, org) => ((await mayGoOn(db, org, STEP.totals)) ? writeTotals(db, org, p.reportId, range) : null)),
       );
       if (summary === null) return { reportId: p.reportId, outcome: "stopped" };
 
@@ -238,7 +302,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
   }
 
   // Its own step, so recording the stop is retried and saved like the rest.
-  private async stop(step: WorkflowStep, p: ReportParams, status: StopStatus, reason: string): Promise<void> {
+  private async stop(step: WorkflowStep, p: { tenant: TenantEnvelope; reportId: string }, status: StopStatus, reason: string): Promise<void> {
     await step.do(STEP.stopReport, DB_STEP, () => forEnvelope(p.tenant, (db, org) => stopReport(db, org, p.reportId, status, reason)));
   }
 }

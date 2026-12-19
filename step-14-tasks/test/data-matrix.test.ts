@@ -44,6 +44,7 @@ const COVERED_TOOLS = [
   "create_order",
   "describe_schema",
   "find_products",
+  "generate_sales_report", // checked in test/tenancy/report-tasks.test.ts
   "get_company_playbook",
   "get_company_settings",
   "get_import_status", // checked in test/tenancy/import-status.test.ts

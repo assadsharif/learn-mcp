@@ -17,7 +17,8 @@ import { introspectWorkflowInstance } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Client } from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createReport } from "../../src/report-store";
+import { type MonthRange, calendarYear, monthsOf } from "../../src/report-range";
+import { createReport, runIdOf } from "../../src/report-store";
 import {
   APPROVAL_EVENT,
   APPROVER_NOT_ADMIN,
@@ -27,8 +28,9 @@ import {
   type ReportParams,
   type RunOutcome,
   STARTER_GONE,
+  NOT_CONFIRMED,
+  SIZE_EVENT,
   STEP,
-  runIdOf,
 } from "../../src/sales-report-workflow";
 import { inTenantTransaction } from "../../src/tenant";
 import { signUp } from "../oauth";
@@ -43,10 +45,11 @@ beforeAll(async () => {
 
 const asA = <T>(fn: (db: Client) => Promise<T>) => withOwnerDb((db) => inTenantTransaction(db, c.aAdmin.orgId, () => fn(db)));
 
-// Records A's report for `year`, started by `userId`, and the run's params.
-async function newReport(year: number, userId = c.aMember.userId): Promise<ReportParams> {
-  const { reportId } = await asA((db) => createReport(db, c.aAdmin.orgId, { userId, requestId: crypto.randomUUID(), year }));
-  return { tenant: { orgId: c.aAdmin.orgId, userId, requestId: crypto.randomUUID() }, reportId, year };
+// Records A's report for a year or a range, started by `userId`, and the run's params.
+async function newReport(yearOrRange: number | MonthRange, userId = c.aMember.userId): Promise<ReportParams> {
+  const range = typeof yearOrRange === "number" ? calendarYear(yearOrRange) : yearOrRange;
+  const { reportId } = await asA((db) => createReport(db, c.aAdmin.orgId, { userId, requestId: crypto.randomUUID(), range }));
+  return { tenant: { orgId: c.aAdmin.orgId, userId, requestId: crypto.randomUUID() }, reportId, fromMonth: range.from, toMonth: range.to };
 }
 
 const reportOf = (reportId: string) =>
@@ -77,7 +80,7 @@ describe("generate_sales_report", () => {
     await env.SALES_REPORT.create({ id: runIdOf(params.reportId), params });
     await run.waitForStepResult({ name: STEP.saveReport });
 
-    const march = (await run.waitForStepResult({ name: STEP.month(3) })) as { orders: number };
+    const march = (await run.waitForStepResult({ name: STEP.month("2026-03") })) as { orders: number };
     expect(march.orders).toBeGreaterThan(0);
     const report = await reportOf(params.reportId);
     expect(report).toMatchObject({ status: "waiting_approval", current_step: STEP.saveReport, reason: null, approved_by: null });
@@ -183,7 +186,7 @@ describe("generate_sales_report", () => {
     await using run = await introspectWorkflowInstance(env.SALES_REPORT, runIdOf(params.reportId));
     await run.modify(async (m) => {
       await m.disableRetryDelays();
-      await m.mockStepError({ name: STEP.month(3) }, new Error("Neon is waking up"), 1);
+      await m.mockStepError({ name: STEP.month("2029-03") }, new Error("Neon is waking up"), 1);
     });
     await env.SALES_REPORT.create({ id: runIdOf(params.reportId), params });
     await run.waitForStepResult({ name: STEP.saveReport });
@@ -195,10 +198,73 @@ describe("generate_sales_report", () => {
     await using run = await introspectWorkflowInstance(env.SALES_REPORT, runIdOf(params.reportId));
     await run.modify(async (m) => {
       await m.disableRetryDelays();
-      await m.mockStepError({ name: STEP.month(5) }, new Error("Neon is down"));
+      await m.mockStepError({ name: STEP.month("2030-05") }, new Error("Neon is down"));
     });
     await env.SALES_REPORT.create({ id: runIdOf(params.reportId), params });
     await run.waitForStatus("errored");
     expect(await reportOf(params.reportId)).toMatchObject({ status: "failed", reason: GAVE_UP });
+  });
+});
+
+// Step 14: more than 12 months waits for the starter's yes.
+describe("a report of more than 12 months", () => {
+  const sayYes = async (reportId: string) => (await env.SALES_REPORT.get(runIdOf(reportId))).sendEvent({ type: SIZE_EVENT, payload: { confirmed: true } });
+
+  it("adds up nothing until the yes arrives, then builds every month", async () => {
+    const range = { from: "2025-04", to: "2026-09" };
+    const params = await newReport(range);
+    await using run = await introspectWorkflowInstance(env.SALES_REPORT, runIdOf(params.reportId));
+    await env.SALES_REPORT.create({ id: runIdOf(params.reportId), params });
+    await run.waitForStepResult({ name: STEP.checkSize });
+    expect(await reportOf(params.reportId)).toMatchObject({ status: "awaiting_size_confirmation", lines: 0 });
+
+    await sayYes(params.reportId);
+    await run.waitForStepResult({ name: STEP.saveReport });
+    const report = await reportOf(params.reportId);
+    expect(report.status).toBe("waiting_approval");
+    expect(report.summary.months.map((m: { year_month: string }) => m.year_month)).toEqual(monthsOf(range));
+  });
+
+  it("is cancelled when nobody answers in time", async () => {
+    const params = await newReport({ from: "2025-05", to: "2026-09" });
+    await using run = await introspectWorkflowInstance(env.SALES_REPORT, runIdOf(params.reportId));
+    await run.modify(async (m) => {
+      await m.forceEventTimeout({ name: STEP.waitForSize });
+    });
+    await env.SALES_REPORT.create({ id: runIdOf(params.reportId), params });
+    await run.waitForStatus("complete");
+    expect(await run.getOutput()).toEqual({ reportId: params.reportId, outcome: "cancelled" } satisfies RunOutcome);
+    expect(await reportOf(params.reportId)).toMatchObject({ status: "cancelled", reason: NOT_CONFIRMED, lines: 0 });
+  });
+
+  it("is cancelled, with nothing added up, when the starter was removed before the yes was acted on", async () => {
+    const starter = await newMemberOfA("member");
+    const params = await newReport({ from: "2025-06", to: "2026-09" }, starter);
+    await using run = await introspectWorkflowInstance(env.SALES_REPORT, runIdOf(params.reportId));
+    await env.SALES_REPORT.create({ id: runIdOf(params.reportId), params });
+    await run.waitForStepResult({ name: STEP.checkSize });
+    await removeFromA(starter);
+    // The yes gets through anyway, as if sent a moment before the removal.
+    await sayYes(params.reportId);
+    await run.waitForStatus("complete");
+    expect(await run.getOutput()).toEqual({ reportId: params.reportId, outcome: "cancelled" } satisfies RunOutcome);
+    expect(await reportOf(params.reportId)).toMatchObject({ status: "cancelled", reason: NOT_A_MEMBER, lines: 0 });
+  });
+
+  it("a starter removed in the middle of the months stops the rest", async () => {
+    const starter = await newMemberOfA("member");
+    const params = await newReport({ from: "2026-01", to: "2026-06" }, starter);
+    await using run = await introspectWorkflowInstance(env.SALES_REPORT, runIdOf(params.reportId));
+    await run.modify(async (m) => {
+      // April fails once, so the run pauses 10 s before trying it again.
+      await m.mockStepError({ name: STEP.month("2026-04") }, new Error("Neon is waking up"), 1);
+    });
+    await env.SALES_REPORT.create({ id: runIdOf(params.reportId), params });
+    await run.waitForStepResult({ name: STEP.month("2026-03") });
+    const before = (await reportOf(params.reportId)).lines;
+    expect(before).toBeGreaterThan(0);
+    await removeFromA(starter);
+    await run.waitForStatus("complete");
+    expect(await reportOf(params.reportId)).toMatchObject({ status: "cancelled", reason: NOT_A_MEMBER, lines: before });
   });
 });

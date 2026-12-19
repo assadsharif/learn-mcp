@@ -35,7 +35,8 @@ import { findProducts, searchPolicies } from "../../src/policy-search.ts";
 import { readPolicyDocument, replacePolicyDocument } from "../../src/policy-store.ts";
 import { parsePolicyDocument } from "../../src/policy-text.ts";
 import { orderFormChoices } from "../../src/order-form.ts";
-import { MONTHS, createReport, lockReport, markStep, saveSummary, stopReport, writeMonthLines, writeYearTotals } from "../../src/report-store.ts";
+import { calendarYear, monthsOf } from "../../src/report-range.ts";
+import { askToConfirmSize, cancelReport, createReport, lockReport, markStep, readReports, saveSummary, sizeConfirmed, stopReport, writeMonthLines, writeTotals } from "../../src/report-store.ts";
 
 const testEmbedder: Embedder = { model: TEST_EMBEDDER, embed: async (texts) => testEmbed(texts) };
 
@@ -312,11 +313,11 @@ describe("the query check", () => {
     // Step 13. Both companies have the same demo sales and a report with the
     // SAME ID, so a query that forgot its company filter would add BRAVO's
     // orders into ALPHA's figures, or write or move BRAVO's report.
-    const person = { userId: "qcheck-user", requestId: "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b", year: 2026 };
+    const person = { userId: "qcheck-user", requestId: "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b", range: calendarYear(2026) };
     const build = async (db: Client, reportId: string) => {
       expect(await markStep(db, ALPHA, reportId, "check-starter")).toBe(true);
-      for (const m of MONTHS) await writeMonthLines(db, ALPHA, reportId, 2026, m);
-      const summary = await writeYearTotals(db, ALPHA, reportId, 2026);
+      for (const [i, m] of monthsOf(person.range).entries()) await writeMonthLines(db, ALPHA, reportId, m, i + 1);
+      const summary = await writeTotals(db, ALPHA, reportId, person.range);
       expect(await saveSummary(db, ALPHA, reportId, summary)).toBe(true);
       return summary;
     };
@@ -343,7 +344,15 @@ describe("the query check", () => {
       await superuser.query("UPDATE sales_reports SET report_id = $1 WHERE org_id = $2", [bravo.reportId, ALPHA]);
       expect(await lockReport(superuser, ALPHA, bravo.reportId)).toMatchObject({ createdBy: "qcheck-user", status: "queued" });
 
+      // Step 14: the size question counts only ALPHA's orders, and the yes
+      // moves only ALPHA's report (BRAVO's is checked as queued below).
+      expect(await askToConfirmSize(superuser, ALPHA, bravo.reportId, "check-size")).toBe(true);
+      expect((await readReports(superuser, ALPHA, "qcheck-user", bravo.reportId))[0]).toMatchObject({ approx_orders: normal.orders });
+      expect(await sizeConfirmed(superuser, ALPHA, bravo.reportId, "recheck-member")).toBe(true);
+
       expect(await build(superuser, bravo.reportId)).toEqual(normal);
+      // Built, so it can't be cancelled any more. Nor is BRAVO's touched.
+      expect(await cancelReport(superuser, ALPHA, bravo.reportId, "qcheck")).toBe(false);
       expect(await stopReport(superuser, ALPHA, bravo.reportId, "failed", "qcheck")).toBe(true);
       const states = (
         await superuser.query(

@@ -89,6 +89,7 @@ describe("the limit through /mcp", () => {
     bulk_import_orders: { csv: "order_number,order_date,customer_email,product,quantity\nRL-3,2025-01-15,buy@ayeshatraders.example,Cooking Oil 1L,1" },
     clear_draft: {},
     create_order: { order_number: "RL-1", customer_email: "buy@ayeshatraders.example", items: [{ product: "Cooking Oil 1L", quantity: 1 }] },
+    generate_sales_report: { from_month: "2026-01", to_month: "2026-02" },
     invite_member: { email: "rl.invitee@example.test" },
     remove_member: { email: "rl.nobody@example.test" },
     start_sales_report: { year: 2025 },

@@ -82,6 +82,9 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
   // Step 13: a report for A's own company; B's real report is looked up in
   // sales-report-tools.test.ts.
   start_sales_report: () => [{ year: 2025, ...spoof() }],
+  // Step 14: the same for the task tool; B's attacks on A's task are in
+  // report-tasks.test.ts.
+  generate_sales_report: () => [{ from_month: "2026-01", to_month: "2026-02", ...spoof() }],
   get_report_status: () => [spoof(), { report_id: crypto.randomUUID(), ...spoof() }],
   approve_report: () => [{ report_id: crypto.randomUUID(), ...spoof() }],
   update_company_settings: () => [{ currency: "PKR", ...spoof() }],

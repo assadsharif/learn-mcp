@@ -1,5 +1,6 @@
 import { createMcpHandler } from "agents/mcp/server";
-import { McpServer } from "@modelcontextprotocol/server";
+import { CLIENT_CAPABILITIES_META_KEY, McpServer, type ServerContext } from "@modelcontextprotocol/server";
+import { declaresTasksExtension } from "@modelcontextprotocol/server/ext/tasks";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { ROLES, getAuth } from "./auth";
@@ -15,19 +16,12 @@ import { FailuresSchema, ImportProgressSchema, MAX_FAILED_ROWS, RECENT_IMPORTS, 
 import { handleQueue } from "./imports-consumer";
 import { canImportOrders } from "./member-role";
 import { type RecordedImport, markSendFailed, markSent, recordImport } from "./import-store";
-import {
-  RECENT_REPORTS,
-  type RecordedReport,
-  ReportSummarySchema,
-  type ReportSummary,
-  type ReportView,
-  ReportViewSchema,
-  type StoredReport,
-  createReport,
-  readReports,
-  stopReport,
-} from "./report-store";
-import { APPROVAL_EVENT, type Approval, type ReportParams, runIdOf } from "./sales-report-workflow";
+import { CONFIRM_ABOVE_MONTHS, MAX_REPORT_MONTHS, MONTH_PATTERN, calendarYear, countMonths, rangeProblem, rangeText } from "./report-range";
+import { NOT_STARTED, liveRunStatus, startReport } from "./report-start";
+import { RECENT_REPORTS, ReportViewSchema, type StoredReport, readReports, runIdOf } from "./report-store";
+import { ReportOutput, STATUS_WORDS, reportResult, reportText } from "./report-text";
+import { APPROVAL_EVENT, type Approval } from "./sales-report-workflow";
+import { type CreateContext, ReportNotStarted, StartedByColleague, tasks } from "./tasks";
 import {
   IMPORT_HEADER,
   ImportFormatError,
@@ -119,7 +113,9 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 // The factory. The handler calls it once for EVERY request, so each request
 // gets its own fresh McpServer and nothing is kept in memory between them.
 function createServer(): McpServer {
-  const server = new McpServer({ name: "learn-mcp-step-14", version: "1.0.0" });
+  // Step 14: the Tasks extension (src/tasks.ts) adds tasks/get, tasks/update
+  // and tasks/cancel, and lets generate_sales_report answer with a task.
+  const server = new McpServer({ name: "learn-mcp-step-14", version: "1.0.0" }, { extensions: [tasks] });
   // Step 11: every tool registered below that isn't read-only first takes a
   // slot of the caller's write limit (src/rate-limit.ts). Keep this line
   // before the first tool.
@@ -1009,35 +1005,6 @@ function createServer(): McpServer {
   //   openWorldHint false    it reaches only Stockroom's own database and Workflow
   const STARTS_JOB = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
-  const STATUS_WORDS: Record<ReportView["status"], string> = {
-    queued: "starting",
-    running: "adding up the year",
-    waiting_approval: "finished and waiting for an admin's approval (approve_report) before it is published",
-    published: "approved and published",
-    refused: "stopped (refused)",
-    expired: "stopped: nobody approved it in time",
-    failed: "stopped: it failed",
-  };
-
-  const summaryText = (s: ReportSummary) =>
-    [
-      `${s.year}: revenue Rs ${s.revenue} from ${s.orders} order(s), ${s.units} unit(s).`,
-      s.topProducts.length > 0 ? `Top products: ${s.topProducts.map((p) => `${p.name} (Rs ${p.revenue})`).join(", ")}.` : "",
-      s.topCustomers.length > 0 ? `Top customers: ${s.topCustomers.map((c) => `${c.name} (Rs ${c.revenue})`).join(", ")}.` : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-
-  const reportText = (r: StoredReport) =>
-    [
-      `Report ${r.report_id} for ${r.year} is ${STATUS_WORDS[r.status]}.`,
-      r.status === "running" || r.status === "queued" ? `Current step: ${r.current_step ?? "not started yet"}.` : "",
-      r.reason ? `Reason: ${r.reason}` : "",
-      r.summary && (r.status === "waiting_approval" || r.status === "published") ? summaryText(r.summary) : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-
   server.registerTool(
     "start_sales_report",
     {
@@ -1070,41 +1037,18 @@ function createServer(): McpServer {
       const thisYear = new Date().getUTCFullYear();
       if (year > thisYear) return toolError(`${year} hasn't happened yet, so there is nothing to report. Choose ${thisYear} or an earlier year.`);
 
-      // 1. Record the report BEFORE starting the run, so the run always finds it.
-      let recorded: RecordedReport;
+      // Records the report, then starts its run (src/report-start.ts). A
+      // calendar year is 12 months, so it never needs a size confirmation.
+      let started;
       try {
-        recorded = await forTenant(ctx, (db, orgId) => createReport(db, orgId, { userId: tenant.userId, requestId: tenant.requestId, year }));
+        started = await startReport((fn) => forTenant(ctx, fn), envelopeOf(tenant), calendarYear(year), false);
       } catch (err) {
         return dbError("start_sales_report", ctx, err);
       }
+      if (!started.ok) return toolError(NOT_STARTED);
+      const { recorded } = started;
       const { reportId } = recorded;
       const runId = runIdOf(reportId);
-
-      // 2. Start the run: for a new report, or for the caller's own report
-      // whose earlier start call stopped before the run was created. A
-      // colleague's unfinished report is only reported, never restarted with
-      // this caller's identity.
-      if (recorded.status === "queued" && recorded.createdBy === tenant.userId) {
-        const logLine = { event: "report_started", orgId: tenant.orgId, reportId };
-        const params: ReportParams = { tenant: envelopeOf(tenant), reportId, year };
-        try {
-          await env.SALES_REPORT.create({ id: runId, params });
-          logEvent({ ...logLine, outcome: "ok" });
-        } catch (err) {
-          // The run may already exist (an earlier identical call created it).
-          const exists = await env.SALES_REPORT.get(runId).then(
-            () => true,
-            () => false,
-          );
-          if (!exists) {
-            logEvent({ ...logLine, outcome: "workflow_error", code: errorCode(err) });
-            await forTenant(ctx, (db, orgId) => stopReport(db, orgId, reportId, "failed", "The report's job couldn't be started. Start it again.")).catch((e) =>
-              logDbFailure("start_sales_report", tenant.orgId, e),
-            );
-            return toolError("The report couldn't be started, so nothing was added up. Wait a moment and try the same call again; that is safe.");
-          }
-        }
-      }
 
       const text = recorded.isNew
         ? `Started the ${year} sales report ${reportId} (run ${runId}). The year is being added up in the background, so the figures aren't ready yet. Check it with get_report_status and this report_id.`
@@ -1116,38 +1060,107 @@ function createServer(): McpServer {
     },
   );
 
-  // The run's live state while a report is being built. Cloudflare keeps a
-  // finished run for only 3 days on the free plan, so this is extra detail,
-  // never the answer: Neon is. Any problem reading it just leaves it out.
-  async function liveRunStatus(reportId: string): Promise<string | undefined> {
-    try {
-      return (await (await env.SALES_REPORT.get(runIdOf(reportId))).status()).status;
-    } catch {
-      return undefined;
-    }
-  }
+  // --- generate_sales_report (step 14): the same job as an MCP task ---------
+  // An app that supports Tasks gets a task handle at once and then watches,
+  // answers or cancels the task itself (src/tasks.ts). Any other app gets the
+  // step 13 way: a report_id to check with get_report_status. Either way it
+  // is the same report, the same Workflow and the same checks.
+  // More than 12 months needs a clear yes from the user first:
+  //   an app that can show a form   the task asks (input_required); an
+  //                                 argument can't answer for the user
+  //   any other app                 two calls: the first is refused with the
+  //                                 size, the second sends confirm_large
+  const MonthInput = (about: string) => z.string().regex(MONTH_PATTERN, { error: "must be a month as YYYY-MM, for example 2026-03" }).describe(about);
 
-  const ReportOutput = ReportViewSchema.extend({
-    run_id: z.string(),
-    // The Workflow run's own state (queued, running, waiting, errored...),
-    // only while the report is being built.
-    run_status: z.string().optional(),
-    summary: ReportSummarySchema.optional(),
-  });
+  // Can this app show the user a form? Elicitation with no mode named means form.
+  const canAskInForm = (ctx: ServerContext): boolean => {
+    const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
+    const capabilities = envelope?.[CLIENT_CAPABILITIES_META_KEY] as { elicitation?: object } | undefined;
+    const elicitation = capabilities?.elicitation;
+    return elicitation !== undefined && ("form" in elicitation || Object.keys(elicitation).length === 0);
+  };
+
+  server.registerTool(
+    "generate_sales_report",
+    {
+      title: "Generate a sales report",
+      description:
+        `Build a sales report for the user's company over any run of whole months, 1 to ${MAX_REPORT_MONTHS}: totals by month, product and customer, and the top five products and customers, in Pakistani rupees. Any member of the company may start one. ` +
+        "It runs in the background. In apps that support tasks it returns a task the app follows to the finished report; in other apps it returns a report_id to check with get_report_status, so never tell the user the figures are ready until a result shows them. " +
+        `A report of more than ${CONFIRM_ABOVE_MONTHS} months needs the user's clear yes: the app asks them, or, if this tool returns an error saying to confirm, ask the user yourself and call again with confirm_large true only after they agree. ` +
+        "Once built, an admin can publish it with approve_report. Asking for the same months again while that report is unfinished returns the same report. For a plain total, get_sales_summary is quicker.",
+      inputSchema: z.object({
+        from_month: MonthInput("The first month of the report, as YYYY-MM, e.g. 2026-01."),
+        to_month: MonthInput("The last month of the report (included), as YYYY-MM, e.g. 2026-06. This month or earlier."),
+        confirm_large: z
+          .boolean()
+          .optional()
+          .describe(`Only after the user has said yes to a report of more than ${CONFIRM_ABOVE_MONTHS} months, and only when this tool asked for it. Leave out otherwise.`),
+      }),
+      outputSchema: z.object({
+        report: ReportOutput,
+        // Only in the direct answer: true when an unfinished report for these months existed.
+        already_started: z.boolean().optional(),
+      }),
+      annotations: STARTS_JOB,
+    },
+    async ({ from_month, to_month, confirm_large }, ctx) => {
+      const tenant = envelopeOf(tenantOf(ctx));
+      const range = { from: from_month, to: to_month };
+      const problem = rangeProblem(range, new Date().toISOString().slice(0, 7));
+      if (problem) return toolError(problem);
+
+      const asTask = declaresTasksExtension(ctx);
+      const taskCanAsk = asTask && canAskInForm(ctx);
+      const months = countMonths(range);
+      if (months > CONFIRM_ABOVE_MONTHS && !taskCanAsk && confirm_large !== true) {
+        return toolError(
+          `This report covers ${months} months (${rangeText(range)}), more than a year, so the user must confirm it first. Nothing was started. Tell them the size, and if they say yes, make the same call with confirm_large set to true.`,
+        );
+      }
+      const sizeConfirmed = !taskCanAsk && confirm_large === true;
+
+      const notMine = (report: StoredReport) => {
+        const shown = reportResult(report);
+        return {
+          content: [{ type: "text" as const, text: `A colleague already started this report, so no second one was started. ${shown.content[0]!.text} Check it with get_report_status and this report_id.` }],
+          structuredContent: { ...shown.structuredContent, already_started: true },
+        };
+      };
+      try {
+        if (asTask) {
+          const context: CreateContext = { requestId: tenant.requestId, ...range, sizeConfirmed };
+          return await tasks.create(ctx, { context });
+        }
+        const started = await startReport((fn) => forTenant(ctx, fn), tenant, range, sizeConfirmed);
+        if (!started.ok) return toolError(NOT_STARTED);
+        if (started.recorded.createdBy !== tenant.userId) return notMine(started.report);
+        const shown = reportResult(started.report);
+        return {
+          content: [{ type: "text", text: `${shown.content[0]!.text} It is built in the background, so check it with get_report_status and this report_id.` }],
+          structuredContent: { ...shown.structuredContent, already_started: !started.recorded.isNew },
+        };
+      } catch (err) {
+        if (err instanceof StartedByColleague) return notMine(err.report);
+        if (err instanceof ReportNotStarted) return toolError(NOT_STARTED);
+        return dbError("generate_sales_report", ctx, err);
+      }
+    },
+  );
 
   server.registerTool(
     "get_report_status",
     {
       title: "Check a sales report",
       description:
-        "Check a year-end sales report started with start_sales_report: its status, the step it is on, why it stopped if it did, and, once it is built, a short summary (revenue in Pakistani rupees, orders, units, the top products and customers). " +
+        "Check a sales report started with start_sales_report or generate_sales_report: its status, the step it is on, why it stopped if it did, and, once it is built, a short summary (revenue in Pakistani rupees, orders, units, the top products and customers). " +
         `Give the report_id, or leave it out to list the company's ${RECENT_REPORTS} newest reports. Any member of the company can see the company's reports. ` +
         "While a report is still being built, tell the user how far it is instead of calling this again and again.",
       inputSchema: z.object({
         report_id: z
-          .uuid({ error: "must be the report_id that start_sales_report returned; leave it out to list the newest reports" })
+          .uuid({ error: "must be the report_id that start_sales_report or generate_sales_report returned; leave it out to list the newest reports" })
           .optional()
-          .describe("The report_id from start_sales_report. Leave out to list the company's newest reports."),
+          .describe("The report_id from start_sales_report or generate_sales_report. Leave out to list the company's newest reports."),
       }),
       // With an ID: that report. Without: the newest reports (no summaries).
       outputSchema: z.object({
@@ -1166,7 +1179,7 @@ function createServer(): McpServer {
       }
 
       if (!report_id) {
-        const recent = found.map(({ summary: _summary, ...view }) => ({ ...view, run_id: runIdOf(view.report_id) }));
+        const recent = found.map(({ summary: _summary, approx_orders: _approx, ...view }) => ({ ...view, run_id: runIdOf(view.report_id) }));
         const text = recent.length === 0 ? "This company has no sales reports yet. Start one with start_sales_report." : found.map(reportText).join("\n");
         return { content: [{ type: "text", text }], structuredContent: { recent } };
       }
@@ -1176,15 +1189,7 @@ function createServer(): McpServer {
 
       // The run is looked up only AFTER Neon has shown the report is this company's.
       const building = one.status === "queued" || one.status === "running";
-      const run_status = building ? await liveRunStatus(one.report_id) : undefined;
-      const { summary, ...view } = one;
-      const report = {
-        ...view,
-        run_id: runIdOf(one.report_id),
-        ...(run_status ? { run_status } : {}),
-        ...(summary && (one.status === "waiting_approval" || one.status === "published") ? { summary } : {}),
-      };
-      return { content: [{ type: "text", text: reportText(one) }], structuredContent: { report } };
+      return reportResult(one, building ? await liveRunStatus(one.report_id) : undefined);
     },
   );
 
@@ -1208,7 +1213,7 @@ function createServer(): McpServer {
     {
       title: "Approve a sales report",
       description:
-        "Approve a year-end sales report that is built and waiting for approval, so it is published. Only company admins may do this; for a member it returns a 403 error and changes nothing. " +
+        "Approve a sales report that is built and waiting for approval, so it is published. Only company admins may do this; for a member it returns a 403 error and changes nothing. " +
         "Only call it when an admin has clearly said to approve this report, after they have seen its summary from get_report_status (amounts in Pakistani rupees). It answers at once; the report is published a moment later, after the server checks again that the approver is still an admin and the person who started it is still a member. Check the result with get_report_status.",
       inputSchema: z.object({
         report_id: z

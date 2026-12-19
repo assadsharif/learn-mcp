@@ -77,6 +77,15 @@ export function tenantObjectName(ctx: Pick<TenantContext, "orgId" | "userId">): 
   return `org:${NamePart.parse(ctx.orgId)}:user:${NamePart.parse(ctx.userId)}`;
 }
 
+// The same name taken apart again (step 14: the task store is handed the name
+// and nothing else). Only ever use it on a name tenantObjectName built.
+export function parseTenantObjectName(name: string): Pick<TenantContext, "orgId" | "userId"> | undefined {
+  const [org, orgId, user, userId, ...rest] = name.split(":");
+  if (org !== "org" || user !== "user" || rest.length > 0) return undefined;
+  const parsed = z.object({ orgId: NamePart, userId: NamePart }).safeParse({ orgId, userId });
+  return parsed.success ? parsed.data : undefined;
+}
+
 // What every queue message, Workflow run, task and event carries from step 11
 // on, so the handler knows whose work it is. The handler must RE-CHECK the
 // user's current membership and role before acting: rights can change after

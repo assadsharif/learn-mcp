@@ -14,7 +14,8 @@ export type Reply = {
   error?: { code: number; message: string };
 };
 
-export async function rpc(token: string, method: string, params: Record<string, unknown>, name?: string): Promise<Reply> {
+// `capabilities` is what the app says it can do, for example Tasks (step 14).
+export async function rpc(token: string, method: string, params: Record<string, unknown>, name?: string, capabilities: Record<string, unknown> = {}): Promise<Reply> {
   const response = await worker.fetch(
     new Request(MCP_URL, {
       method: "POST",
@@ -35,7 +36,7 @@ export async function rpc(token: string, method: string, params: Record<string, 
           ...params,
           _meta: {
             "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientCapabilities": capabilities,
           },
         },
       }),

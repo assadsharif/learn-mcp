@@ -54,7 +54,8 @@ let superuser: Client;
 // 011 adds SELECT, INSERT and UPDATE on public.company_playbook, the same
 // upsert as the settings. Migration 012 adds SELECT, INSERT and UPDATE on
 // order_imports, and SELECT and INSERT on order_import_rows. Migration 013
-// adds SELECT, INSERT and UPDATE on sales_reports and sales_report_lines.)
+// adds SELECT, INSERT and UPDATE on sales_reports and sales_report_lines;
+// migration 014 adds columns there and no new right.)
 const APP_CAN_READ = [
   "public.customers",
   "public.categories",
@@ -165,8 +166,8 @@ beforeAll(async () => {
       await owner.query("INSERT INTO order_import_rows (org_id, import_id, row_number, outcome) VALUES ($1, $2, 2, 'imported')", [org, IMPORT_ID]);
       // And has one sales report with one month line (migration 013).
       await owner.query(
-        `INSERT INTO sales_reports (org_id, report_id, year, created_by, request_id, status)
-         VALUES ($1, $2, 2025, 'matrix-seed', gen_random_uuid(), 'running')`,
+        `INSERT INTO sales_reports (org_id, report_id, year, from_month, to_month, created_by, request_id, status)
+         VALUES ($1, $2, 2025, '2025-01-01', '2025-12-01', 'matrix-seed', gen_random_uuid(), 'running')`,
         [org, REPORT_ID],
       );
       await owner.query(
@@ -275,8 +276,8 @@ function newRow(table: string, org: string): [string, unknown[]] {
     case "public.sales_reports":
       // A finished year, so the one-unfinished-report-per-year index allows it.
       return [
-        `INSERT INTO sales_reports (org_id, report_id, year, created_by, request_id, status, reason)
-         VALUES ($1, gen_random_uuid(), 2024, 'matrix-probe', gen_random_uuid(), 'failed', 'Matrix probe')`,
+        `INSERT INTO sales_reports (org_id, report_id, year, from_month, to_month, created_by, request_id, status, reason)
+         VALUES ($1, gen_random_uuid(), 2024, '2024-01-01', '2024-12-01', 'matrix-probe', gen_random_uuid(), 'failed', 'Matrix probe')`,
         [org],
       ];
     case "public.sales_report_lines":

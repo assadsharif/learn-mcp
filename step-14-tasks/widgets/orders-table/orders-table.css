@@ -1,0 +1,65 @@
+/* The orders table. Colours come from theme.css (the host's own variables). */
+
+/* Wide tables scroll sideways inside the frame on a narrow phone screen. */
+.orders-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+caption {
+  caption-side: top;
+  text-align: left;
+  padding: 8px 10px;
+  color: var(--sr-text-muted);
+}
+
+th,
+td {
+  padding: 6px 10px;
+  text-align: left;
+  white-space: nowrap;
+  border-top: 1px solid var(--sr-border);
+}
+
+thead th {
+  background: var(--sr-bg-alt);
+  font-weight: 600;
+}
+
+tbody th {
+  font-weight: 500;
+}
+
+.num {
+  text-align: right;
+}
+
+.orders-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+button {
+  font: inherit;
+  color: var(--sr-text);
+  background: var(--sr-bg-alt);
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -38,7 +38,8 @@ function listTools(token?: string): Promise<Response> {
 // Forge a JWT-shaped token with a key this server never issued. The signature
 // can't verify, so it must be refused before any claim is read.
 async function forgedToken(payload: Record<string, unknown>): Promise<string> {
-  const key = await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, true, ["sign"]);
+  // An HMAC key is a single CryptoKey (generateKey's type also allows a key pair).
+  const key = (await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, true, ["sign"])) as CryptoKey;
   const b64 = (bytes: ArrayBuffer | Uint8Array) =>
     btoa(String.fromCharCode(...new Uint8Array(bytes as ArrayBuffer)))
       .replace(/\+/g, "-")

@@ -1,0 +1,23 @@
+order_number,order_date,customer_email,product,quantity,unit_price
+IMP-0001,2025-03-04,buy@ayeshatraders.example,Cooking Oil 1L,12,560.00
+IMP-0001,2025-03-04,buy@ayeshatraders.example,Sugar 1kg,20,135.50
+IMP-0002,2025-03-11,purchasing@indusmart.example,Basmati Rice 5kg,6,1700.00
+IMP-0002,2025-03-11,purchasing@indusmart.example,Red Lentils 1kg,10,
+IMP-0003,2025-04-02,orders@karachifoods.example,Ghee 1kg,8,
+IMP-0004,2025-04-19,info@margallagrocers.example,Black Tea 900g,5,1290.00
+IMP-0004,2025-04-19,info@margallagrocers.example,Sugar 1kg,15,
+IMP-0005,2025-05-07,hello@multanfresh.example,Atta Flour 10kg,9,
+IMP-0006,2025-05-21,sales@peshawarwholesale.example,Sella Rice 10kg,4,2950.00
+IMP-0006,2025-05-21,sales@peshawarwholesale.example,Chickpeas 1kg,12,290.00
+IMP-0007,2025-06-10,owner@quettacorner.example,Saffron 1g,3,
+IMP-0008,2025-06-25,buy@ayeshatraders.example,Cooking Oil 1L,24,585.00
+IMP-0008,2025-06-25,buy@ayeshatraders.example,Basmati Rice 5kg,5,
+IMP-0009,2099-01-01,orders@karachifoods.example,Ghee 1kg,2,
+IMP-0010,2025-07-01,purchasing@indusmart.example,Sugar 1kg,0,
+IMP-0011,2025-07-02,hello@multanfresh.example,Chickpeas 1kg,ten,
+IMP-0012,2025-07-03,buy@ayeshatraders.example,Olive Oil 1L,3,
+IMP-0013,2025-07-04,nobody@unknownshop.example,Sugar 1kg,4,
+SO-1101,2025-07-05,orders@karachifoods.example,Cooking Oil 1L,2,
+IMP-0014,2025-07-06,sales@peshawarwholesale.example,Black Tea 900g,1,12.345
+IMP-0015,2025-07-07,owner@quettacorner.example,Sugar 1kg,5,
+IMP-0015,2025-07-08,owner@quettacorner.example,Ghee 1kg,1,

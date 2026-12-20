@@ -7,6 +7,14 @@ Live MCP URL: https://learn-mcp-step-15.asad-misrani-sharif.workers.dev/mcp
 Route: FDE Hackathon
 Hours: total 12 to 14
 
+## What was built and how to run it
+
+The sales server now announces two business events, `order.created` and `sales.threshold_reached`. Apps that support MCP Events can subscribe by webhook. Any other app reads the same events with the `list_recent_events` tool. An admin sets the monthly target with `set_monthly_sales_target`.
+
+- Run locally: `npm install`, then `npm run dev`. It needs `.dev.vars` and `.env`; see `.dev.vars.example`.
+- Tests: start Docker Desktop, then `npm run db:test:up` and `npm test`.
+- Types: `npm run typecheck`.
+
 ## Setup and resources
 
 Copied from step 14 and renamed. `compatibilityDate` is `2026-12-20`, with no `nodejs_compat`.
@@ -50,6 +58,8 @@ Copied from step 14 and renamed. `compatibilityDate` is `2026-12-20`, with no `n
 **Example flow: an event leads to a report.** `sales.threshold_reached` arrives (or shows in `list_recent_events`). The model tells the user and offers `generate_sales_report` for that month. Only after a yes does it start the step 14 task, and the `TaskStatus` widget shows the progress. An event never starts work by itself. I have not run this flow live.
 
 **How to trigger each event.** Create an order for `order.created`. For the other, set a target with `set_monthly_sales_target`, then create an order dated today that takes the month past it. Check both with `list_recent_events`.
+
+**My decision: no enterprise branch.** The enterprise Neon project was full (10 of 10 branches on the free plan). I skipped the branch rather than delete one from an earlier step that may still be graded. The cost: enterprise isolation passes in the local tests, but it has not been tested on the live server, so a problem that shows only there could be missed.
 
 ## Client support for Events (checked 2026-12-20)
 
@@ -100,8 +110,8 @@ ChatGPT signed in as its own company, which Claude registered with my yes (share
 
 ## Who did what
 
-- **Me (Asad):** approved the plan, the Cloudflare resources and the choice to have no enterprise branch, asked Claude to make the Neon branch, created the Hyperdrive config and ran the deploy.
-- **Claude:** created the Cloudflare resources and the Neon branch, applied the sign-in migrations, wrote the local settings files, ran the checks and drafted these notes.
+- **Me (Asad):** approved the plan, the Cloudflare resources and the choice to have no enterprise branch, asked Claude to make the Neon branch, created the Hyperdrive config, ran the deploy, signed up in Claude and in ChatGPT, typed every prompt in both apps, took the screenshots, recorded the defence and wrote the reflection. I also switched to a faster Claude model to save time.
+- **Claude:** created the Cloudflare resources and the Neon branch, applied the sign-in migrations, wrote the local settings files, the event code and its tests, applied migration 015, registered and seeded both companies with my yes, ran the checks and drafted these notes.
 
 ## Project defence
 

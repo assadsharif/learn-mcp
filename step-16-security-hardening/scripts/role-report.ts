@@ -12,8 +12,9 @@ import type { Client } from "pg";
 export const CONNECTOR = "stockroom_app";
 
 // Every table that holds company rows: row-level security must be ENABLED and
-// FORCED on each, with only the tenant_isolation policy (migrations 005 to 008, 011 to 013 and 015).
+// FORCED on each, with only the tenant_isolation policy (migrations 005 to 008, 011 to 013, 015 and 016).
 export const TENANT_TABLES = [
+  "public.audit_events",
   "public.categories",
   "public.company_playbook",
   "public.company_settings",
@@ -45,11 +46,13 @@ export interface TableSecurity {
   policies: { name: string; command: string; roles: string[]; permissive: boolean; using: string | null; check: string | null }[];
 }
 
-// Exactly what migrations 004, 006, 007, 008, 009, 011, 012, 013 and 015 grant. Anything else is a finding.
+// Exactly what migrations 004, 006, 007, 008, 009, 011, 012, 013, 015 and 016 grant. Anything else is a finding.
 // (015 also grants UPDATE on the one column event_outbox.published_at. A
 // column grant is not a table privilege, so it is checked in
 // EXPECTED_COLUMN_PRIVILEGES below.)
 export const EXPECTED_TABLE_PRIVILEGES = [
+  "public.audit_events: INSERT",
+  "public.audit_events: SELECT",
   "public.categories: SELECT",
   // 011: update_company_playbook saves with one upsert, like the settings.
   "public.company_playbook: INSERT",

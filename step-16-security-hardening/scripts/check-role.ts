@@ -48,7 +48,7 @@ try {
     console.error("\nFAIL:\n  " + problems.join("\n  "));
     process.exitCode = 1;
   } else {
-    console.log("\nPASS: stockroom_app has exactly the privileges migrations 004, 006, 007, 008, 009, 011, 012, 013 and 015 grant (010 and 014 grant nothing; 015's UPDATE is on event_outbox.published_at only), and no bypass. Row-level security is forced with the tenant policy on every company table, and no SECURITY DEFINER function, unsafe view, materialized view or TRUNCATE right is in reach.");
+    console.log("\nPASS: stockroom_app has exactly the privileges migrations 004, 006, 007, 008, 009, 011, 012, 013, 015 and 016 grant (010 and 014 grant nothing; 015's UPDATE is on event_outbox.published_at only), and no bypass. Row-level security is forced with the tenant policy on every company table, and no SECURITY DEFINER function, unsafe view, materialized view or TRUNCATE right is in reach.");
   }
 } catch (err) {
   console.error(safeErrorText(err));

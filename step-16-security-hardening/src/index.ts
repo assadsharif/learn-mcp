@@ -11,6 +11,7 @@ import { MyCompanySchema, getCompanySettings, inviteMember, listMyCompanies, rem
 import { type Settings, SettingsSchema } from "./settings";
 import { RoutingError, forTenant } from "./db";
 import { errorCode, logDbFailure, logEvent } from "./log";
+import { audited } from "./audit";
 import { type CreatedOrder, MAX_ORDER_LINES, ORDER_NUMBER_PATTERN, createOrder, readSavedOrder, sameContents } from "./orders";
 import { FailuresSchema, ImportProgressSchema, MAX_FAILED_ROWS, RECENT_IMPORTS, nextStep, progressText, readFailedRows, readProgress, summarizeFailures } from "./import-status";
 import { handleQueue } from "./imports-consumer";
@@ -137,7 +138,7 @@ function createServer(): McpServer {
   // so a tool can't be registered without one.
   const registerTool = server.registerTool.bind(server) as McpServer["registerTool"];
   (server as { registerTool: McpServer["registerTool"] }).registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: unknown) =>
-    registerTool(name, { ...config, scopeChallenge: scopeChallengeFor(config.annotations) } as never, cb as never)) as McpServer["registerTool"];
+    registerTool(name, { ...config, scopeChallenge: scopeChallengeFor(config.annotations) } as never, audited(name, cb as never) as never)) as McpServer["registerTool"];
   limitWriteTools(server);
 
   // Step 09: the widgets (MCP Apps), as ui:// resources (src/widgets.ts).

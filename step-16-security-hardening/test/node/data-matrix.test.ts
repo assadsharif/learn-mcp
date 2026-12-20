@@ -60,6 +60,7 @@ let superuser: Client;
 // right is on the column event_outbox.published_at only, so UPDATE of
 // org_id below is still refused.)
 const APP_CAN_READ = [
+  "public.audit_events", // 016: read its own company's audit trail
   "public.customers",
   "public.categories",
   "public.products",
@@ -79,6 +80,7 @@ const APP_CAN_READ = [
   "staging.flat_sales",
 ];
 const APP_CAN_INSERT = [
+  "public.audit_events", // 016: one row per tool call
   "public.orders",
   "public.order_items",
   "public.company_settings",
@@ -196,6 +198,12 @@ beforeAll(async () => {
       await owner.query(
         `INSERT INTO policy_passages (org_id, document_id, line, content, embedding, embedding_model)
          VALUES ($1, 'discounts', 1, 'Matrix seed rule.', array_fill(0.1::real, ARRAY[1024])::vector, 'matrix-test')`,
+        [org],
+      );
+      // Step 16 (R10): a tool call leaves an audit row. The matrix seeds
+      // rows directly, so it seeds one audit row too, to keep every tenant table non-empty.
+      await owner.query(
+        `INSERT INTO audit_events (org_id, user_id, tool, outcome, code) VALUES ($1, 'matrix-user', 'find_products', 'ok', 'none')`,
         [org],
       );
     });
@@ -320,6 +328,10 @@ function newRow(table: string, org: string): [string, unknown[]] {
          VALUES ($1, 'discounts', 2, 'Matrix probe rule.', array_fill(0.1::real, ARRAY[1024])::vector, 'matrix-test')`,
         [org],
       ];
+    case "public.audit_events":
+      // 016: one audit row, the same shape the server writes. Append-only, so
+      // the matrix only checks INSERT; the role may not UPDATE or DELETE it.
+      return ["INSERT INTO audit_events (org_id, user_id, tool, outcome, code) VALUES ($1, 'matrix-probe', 'find_products', 'ok', 'none')", [org]];
     default:
       throw new Error(`No probe row for ${table}: add one here.`);
   }

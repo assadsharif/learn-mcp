@@ -56,16 +56,16 @@ export default defineConfig({
 			//     -> Neon project learn-mcp-step-14, branch step-15 (a new project: the
 			//     learn-mcp-step-05 project was at the free plan's 10 branches),
 			//     as stockroom_app, caching disabled. The deployed Worker uses this.
-			// NOT CREATED YET: the id below is a placeholder until deploy, when you run
-			// `npx cf hyperdrive create` yourself (it holds a password). tenants.test
-			// checks only the id's shape, so a green test run does NOT prove it is real.
+			// Created 2026-12-20 by Asad in his own terminal (the request holds a
+			// password), with node reading hyperdrive.json, because Windows
+			// PowerShell 5.1 strips the JSON quotes from `--body`.
 			// Its password is never printed or put in this repo.
 			// Locally, the dev server never uses the binding's id: it connects straight
 			// to that same step-15 branch (there is no step-15-dev) with the string in .env
 			// (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE).
 			// Never put a dev.connectionString here.
 			HYPERDRIVE: bindings.hyperdrive({
-				id: "00000000000000000000000000000000",
+				id: "c6cb8b9602b74910a41a4e9857860c37",
 			}),
 			// The enterprise tier (TENANCY.md): a company with its own Neon database
 			// gets its own binding, named HYPERDRIVE_TENANT_<NAME>. The tenants table
@@ -121,6 +121,13 @@ export default defineConfig({
 			// `cf dev` and the tests run a local copy of the queue.
 			ORDER_IMPORTS: bindings.queue({ name: "learn-mcp-step-15-order-imports" }),
 
+			// Step 15: the PRODUCER side of the events queue. After an order
+			// commits, create_order and submit_draft put one small "publish"
+			// message here (the company and who placed it, never the event's
+			// data, which waits in the Neon outbox) and answer at once. Failed
+			// webhook POSTs come back here too, with a delay, to be tried again.
+			EVENTS: bindings.queue({ name: "learn-mcp-step-15-events" }),
+
 			// Step 13: the year-end sales report Workflow (src/sales-report-workflow.ts).
 			// The class is declared under `exports` below; this binding is how the
 			// tools start a run (env.SALES_REPORT.create) and look one up
@@ -137,6 +144,36 @@ export default defineConfig({
 		// handler (src/index.ts, next to fetch) with batches from the queue, so
 		// the same Worker that serves /mcp does the background writing.
 		triggers: [
+			// Step 15: the events consumer (src/events-consumer.ts). It opens the
+			// company's outbox, re-checks each webhook subscriber's membership,
+			// and hands the events to the Events extension, which POSTs them.
+			triggers.queue({
+				name: "learn-mcp-step-15-events",
+				// Messages name a company, and one call can deliver for several.
+				maxBatchSize: 10,
+				maxBatchTimeout: 5,
+				// Neon asleep or a dropped connection: try again, then the
+				// dead-letter queue. Nothing is lost there: the events are still
+				// unpublished in the outbox, and the cron sweep below re-queues them.
+				maxRetries: 3,
+				retryDelay: 30,
+				// A delivery waits for webhook answers (at most 25 seconds), so a
+				// few at once keep events moving without many Neon connections.
+				maxConcurrency: 2,
+				deadLetterQueue: "learn-mcp-step-15-events-dlq",
+			}),
+			// Its dead-letter queue only records that a message gave up.
+			triggers.queue({
+				name: "learn-mcp-step-15-events-dlq",
+				maxBatchSize: 10,
+				maxBatchTimeout: 5,
+				maxRetries: 0,
+				maxConcurrency: 1,
+			}),
+			// Step 15: the outbox sweep, every 5 minutes (scheduled() in
+			// src/index.ts). It queues any company whose events have waited more
+			// than 2 minutes, in case a queue message was lost.
+			triggers.scheduled({ schedule: "*/5 * * * *" }),
 			triggers.queue({
 				name: "learn-mcp-step-15-order-imports",
 				// Up to 10 messages per call. Each message holds about 50 rows (whole
@@ -198,6 +235,9 @@ export default defineConfig({
 			// The free plan keeps a finished run for 3 days; every report is
 			// also saved in Neon (migration 013), which is the real record.
 			SalesReportWorkflow: exports.workflow({ name: "learn-mcp-step-15-sales-report" }),
+			// Step 15: one object per company (org:<orgId>:events) holding its
+			// webhook subscriptions for the Events extension (src/event-hub.ts).
+			CompanyEvents: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

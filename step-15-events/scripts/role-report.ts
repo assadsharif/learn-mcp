@@ -12,12 +12,13 @@ import type { Client } from "pg";
 export const CONNECTOR = "stockroom_app";
 
 // Every table that holds company rows: row-level security must be ENABLED and
-// FORCED on each, with only the tenant_isolation policy (migrations 005 to 008 and 011 to 013).
+// FORCED on each, with only the tenant_isolation policy (migrations 005 to 008, 011 to 013 and 015).
 export const TENANT_TABLES = [
   "public.categories",
   "public.company_playbook",
   "public.company_settings",
   "public.customers",
+  "public.event_outbox",
   "public.order_import_rows",
   "public.order_imports",
   "public.order_items",
@@ -28,6 +29,7 @@ export const TENANT_TABLES = [
   "public.sales_report_lines",
   "public.sales_reports",
   "public.tenants",
+  "public.threshold_notices",
   "staging.cleanup_decisions",
   "staging.flat_sales",
   "staging.sales_lines_1nf",
@@ -43,7 +45,10 @@ export interface TableSecurity {
   policies: { name: string; command: string; roles: string[]; permissive: boolean; using: string | null; check: string | null }[];
 }
 
-// Exactly what migrations 004, 006, 007, 008, 009, 011, 012 and 013 grant. Anything else is a finding.
+// Exactly what migrations 004, 006, 007, 008, 009, 011, 012, 013 and 015 grant. Anything else is a finding.
+// (015 also grants UPDATE on the one column event_outbox.published_at. A
+// column grant is not a table privilege, so it is checked in
+// EXPECTED_COLUMN_PRIVILEGES below.)
 export const EXPECTED_TABLE_PRIVILEGES = [
   "public.categories: SELECT",
   // 011: update_company_playbook saves with one upsert, like the settings.
@@ -54,6 +59,9 @@ export const EXPECTED_TABLE_PRIVILEGES = [
   "public.company_settings: SELECT",
   "public.company_settings: UPDATE",
   "public.customers: SELECT",
+  // 015: events. An event is written once and never changed or deleted.
+  "public.event_outbox: INSERT",
+  "public.event_outbox: SELECT",
   // 012: bulk imports. A recorded row is never changed: no UPDATE on rows.
   "public.order_import_rows: INSERT",
   "public.order_import_rows: SELECT",
@@ -81,8 +89,15 @@ export const EXPECTED_TABLE_PRIVILEGES = [
   "public.sales_reports: SELECT",
   "public.sales_reports: UPDATE",
   "public.tenants: SELECT",
+  "public.threshold_notices: INSERT",
+  "public.threshold_notices: SELECT",
   "staging.flat_sales: SELECT",
 ];
+
+// Column grants on tables where the role has no table-wide right of that
+// kind (015: the queue consumer may only mark an event published; it can't
+// change what the event says).
+export const EXPECTED_COLUMN_PRIVILEGES = ["public.event_outbox.published_at: UPDATE"];
 
 export interface RoleAttributes {
   role: string;
@@ -102,6 +117,9 @@ export interface RoleReport {
   memberOf: string[];
   // Every table privilege it holds in any user schema, as "schema.table: PRIV".
   tablePrivileges: string[];
+  // Column-only rights (INSERT, UPDATE, REFERENCES on a column, with no
+  // table-wide right of that kind), as "schema.table.column: PRIV".
+  columnPrivileges: string[];
   // Schemas where it could CREATE objects. Must be empty.
   createInSchemas: string[];
   // Objects it owns (an owner can change or drop them). Must be empty.
@@ -154,6 +172,23 @@ export async function roleReport(db: Client): Promise<RoleReport> {
            WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
              AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_%'
              AND has_table_privilege($1, c.oid, p.priv)
+           ORDER BY 1`,
+          [CONNECTOR],
+        )
+      ).rows.map((r) => r.line)
+    : [];
+
+  const columnPrivileges = connector
+    ? (
+        await db.query<{ line: string }>(
+          `SELECT n.nspname || '.' || c.relname || '.' || a.attname || ': ' || p.priv AS line
+           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+           CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','REFERENCES']) AS p(priv)
+           WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+             AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_%'
+             AND NOT has_table_privilege($1, c.oid, p.priv)
+             AND has_column_privilege($1, c.oid, a.attnum, p.priv)
            ORDER BY 1`,
           [CONNECTOR],
         )
@@ -276,7 +311,7 @@ export async function roleReport(db: Client): Promise<RoleReport> {
     : [];
 
   return {
-    connector, owner, memberOf, tablePrivileges, createInSchemas, ownsObjects, databasePrivileges,
+    connector, owner, memberOf, tablePrivileges, columnPrivileges, createInSchemas, ownsObjects, databasePrivileges,
     tables, definerFunctions, unsafeViews, materializedViews, ownerTruncate,
   };
 }
@@ -295,6 +330,10 @@ export function connectorProblems(r: RoleReport): string[] {
   const missing = EXPECTED_TABLE_PRIVILEGES.filter((p) => !r.tablePrivileges.includes(p));
   if (extra.length) problems.push(`unexpected privileges: ${extra.join("; ")}`);
   if (missing.length) problems.push(`missing privileges: ${missing.join("; ")}`);
+  const extraCols = r.columnPrivileges.filter((p) => !EXPECTED_COLUMN_PRIVILEGES.includes(p));
+  const missingCols = EXPECTED_COLUMN_PRIVILEGES.filter((p) => !r.columnPrivileges.includes(p));
+  if (extraCols.length) problems.push(`unexpected column privileges: ${extraCols.join("; ")}`);
+  if (missingCols.length) problems.push(`missing column privileges: ${missingCols.join("; ")}`);
   if (r.createInSchemas.length) problems.push(`can CREATE in schema(s): ${r.createInSchemas.join(", ")}`);
   if (r.ownsObjects.length) problems.push(`owns: ${r.ownsObjects.join(", ")}`);
   if (r.databasePrivileges.includes("CREATE")) problems.push(`can CREATE schemas in this database`);

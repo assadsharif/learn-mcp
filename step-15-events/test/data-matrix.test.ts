@@ -54,9 +54,11 @@ const COVERED_TOOLS = [
   "list_company_members",
   "list_my_companies",
   "list_orders",
+  "list_recent_events", // checked in test/tenancy/events.test.ts
   "open_order_form",
   "remove_member",
   "search_sales_policy",
+  "set_monthly_sales_target", // checked in test/tenancy/events.test.ts
   "start_sales_report", // checked in test/tenancy/sales-report-tools.test.ts
   "submit_draft",
   "update_company_playbook",

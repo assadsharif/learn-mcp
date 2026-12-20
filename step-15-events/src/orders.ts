@@ -18,6 +18,7 @@
 // typed, so a customer or product of another company gets exactly the same
 // reply as one that exists nowhere (book lesson 19.10).
 import type { Client } from "pg";
+import { type EventCause, recordOrderEvents } from "./events";
 
 // Shared by create_order and submit_draft (step 11), so both accept exactly
 // the same order numbers and order sizes.
@@ -49,7 +50,13 @@ export type CreateOrderResult =
   // `missing`: the product names, as given, that this company doesn't have.
   | { ok: false; reason: "products"; missing: string[]; message: string };
 
-export async function createOrder(db: Client, orgId: string, input: NewOrder): Promise<CreateOrderResult> {
+// `cause` (step 15): who placed the order, in which request. When given, the
+// order's events (order.created, and sales.threshold_reached if this order
+// passed the monthly target) are written to the outbox IN THIS SAME
+// TRANSACTION (src/events.ts), so they exist exactly when the order does.
+// create_order and submit_draft pass it; a bulk import of past orders
+// doesn't, so it announces nothing.
+export async function createOrder(db: Client, orgId: string, input: NewOrder, cause?: EventCause): Promise<CreateOrderResult> {
   // 1. The customer, by email, in this company only.
   const customer = (
     await db.query<{ customer_id: number; name: string; city: string }>(
@@ -124,6 +131,17 @@ export async function createOrder(db: Client, orgId: string, input: NewOrder): P
   ).rows;
 
   const total = Math.round(lines.reduce((t, l) => t + l.line_total, 0) * 100) / 100;
+  const units = lines.reduce((t, l) => t + l.quantity, 0);
+  if (cause) {
+    await recordOrderEvents(db, orgId, cause, {
+      orderId: order.order_id,
+      orderNumber: input.orderNumber,
+      orderDate: order.order_date,
+      total,
+      units,
+      customerName: customer.name,
+    });
+  }
   return {
     ok: true,
     order: {
@@ -132,7 +150,7 @@ export async function createOrder(db: Client, orgId: string, input: NewOrder): P
       customer: customer.name,
       city: customer.city,
       lines,
-      units: lines.reduce((t, l) => t + l.quantity, 0),
+      units,
       total,
     },
   };

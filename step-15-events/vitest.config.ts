@@ -87,7 +87,7 @@ export default defineConfig({
           include: ["test/*.test.ts", "test/tenancy/*.test.ts"],
           // reset-write-limits.ts: step 11's per-user write limit starts
           // fresh for each test.
-          setupFiles: ["./test/apply-migrations.ts", "./test/reset-write-limits.ts"],
+          setupFiles: ["./test/apply-migrations.ts", "./test/reset-write-limits.ts", "./test/quiet-events-queue.ts"],
           // The first request in a run makes Vitest transform Better Auth's
           // large module tree (about 15 s on this machine); later tests take
           // milliseconds. This limit is about the test runner, not the server.

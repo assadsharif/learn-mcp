@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { EXPECTED_TABLE_PRIVILEGES, connectorProblems, roleReport, type RoleReport } from "../../scripts/role-report.ts";
+import { EXPECTED_COLUMN_PRIVILEGES, EXPECTED_TABLE_PRIVILEGES, connectorProblems, roleReport, type RoleReport } from "../../scripts/role-report.ts";
 import { setTenant } from "../../src/tenant.ts";
 import { TEST_APP_URL, TEST_BYPASS_URL, TEST_DB_URL } from "../test-db.ts";
 
@@ -69,6 +69,10 @@ describe("stockroom_app in the catalog", () => {
 
   it("holds exactly SELECT on the business tables and staging.flat_sales, and INSERT on orders and order_items", () => {
     expect(report.tablePrivileges).toEqual(EXPECTED_TABLE_PRIVILEGES);
+  });
+
+  it("may UPDATE only published_at on event_outbox, so an event's content can't be changed (015)", () => {
+    expect(report.columnPrivileges).toEqual(EXPECTED_COLUMN_PRIVILEGES);
   });
 
   it("can't create objects in any schema and owns nothing", () => {

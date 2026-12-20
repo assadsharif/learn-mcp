@@ -95,7 +95,8 @@ describe("the queue names", () => {
     const config = readFileSync("cloudflare.config.ts", "utf8");
     const name = (constant: string) => consumer.match(new RegExp(`${constant} = "([^"]+)"`))?.[1];
     const consumed = [...config.matchAll(/triggers\.queue\(\{\s*name: "([^"]+)"/g)].map((m) => m[1]);
-    expect(consumed).toEqual([name("IMPORT_QUEUE"), name("DEAD_LETTER_QUEUE")]);
+    // Step 15 adds the events queues (test/node/events-config.test.ts).
+    expect(consumed.filter((q) => q?.includes("order-imports"))).toEqual([name("IMPORT_QUEUE"), name("DEAD_LETTER_QUEUE")]);
     expect(config).toContain(`bindings.queue({ name: "${name("IMPORT_QUEUE")}" })`);
     expect(config).toContain(`deadLetterQueue: "${name("DEAD_LETTER_QUEUE")}"`);
   });

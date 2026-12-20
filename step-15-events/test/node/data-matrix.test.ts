@@ -5,7 +5,7 @@
 //
 //   roles:      stockroom_app (the Worker) and stockroom_owner (migrations
 //               and seeds; like neondb_owner minus BYPASSRLS)
-//   tables:     the seventeen company tables (TENANT_TABLES)
+//   tables:     the nineteen company tables (TENANT_TABLES)
 //   companies:  ALPHA (the one we act as) and BRAVO (the other one), each a
 //               copy of the demo sales
 //
@@ -55,7 +55,10 @@ let superuser: Client;
 // upsert as the settings. Migration 012 adds SELECT, INSERT and UPDATE on
 // order_imports, and SELECT and INSERT on order_import_rows. Migration 013
 // adds SELECT, INSERT and UPDATE on sales_reports and sales_report_lines;
-// migration 014 adds columns there and no new right.)
+// migration 014 adds columns there and no new right. Migration 015 adds
+// SELECT and INSERT on event_outbox and threshold_notices; its one UPDATE
+// right is on the column event_outbox.published_at only, so UPDATE of
+// org_id below is still refused.)
 const APP_CAN_READ = [
   "public.customers",
   "public.categories",
@@ -71,6 +74,8 @@ const APP_CAN_READ = [
   "public.order_import_rows",
   "public.sales_reports",
   "public.sales_report_lines",
+  "public.event_outbox",
+  "public.threshold_notices",
   "staging.flat_sales",
 ];
 const APP_CAN_INSERT = [
@@ -84,6 +89,8 @@ const APP_CAN_INSERT = [
   "public.order_import_rows",
   "public.sales_reports",
   "public.sales_report_lines",
+  "public.event_outbox",
+  "public.threshold_notices",
 ];
 const APP_CAN_UPDATE = [
   "public.company_settings",
@@ -175,6 +182,13 @@ beforeAll(async () => {
          VALUES ($1, $2, 'month', 1, 'total', '2025-01', 0, 0, 0)`,
         [org, REPORT_ID],
       );
+      // And has one event in its outbox, with a threshold notice (migration 015).
+      const event = await owner.query<{ event_id: string }>(
+        `INSERT INTO event_outbox (org_id, event_id, name, payload, created_by, request_id)
+         VALUES ($1, gen_random_uuid(), 'order.created', '{"order_number":"MATRIX-1"}', 'matrix-seed', gen_random_uuid()) RETURNING event_id`,
+        [org],
+      );
+      await owner.query("INSERT INTO threshold_notices (org_id, month, threshold, event_id) VALUES ($1, '2024-01-01', 5, $2)", [org, event.rows[0]!.event_id]);
       // And has one policy document with one rule (migration 008). The
       // embedding is a fixed placeholder: these tests are about who may see
       // a row, not about search.
@@ -287,6 +301,16 @@ function newRow(table: string, org: string): [string, unknown[]] {
          VALUES ($1, $2, 'month', 2, 'total', '2025-02', 0, 0, 0)`,
         [org, REPORT_ID],
       ];
+    case "public.event_outbox":
+      return [
+        `INSERT INTO event_outbox (org_id, event_id, name, payload, created_by, request_id)
+         VALUES ($1, gen_random_uuid(), 'order.created', '{"order_number":"MATRIX-PROBE-1"}', 'matrix-probe', gen_random_uuid())`,
+        [org],
+      ];
+    case "public.threshold_notices":
+      // Its foreign key to the event is checked at COMMIT, and every cell
+      // rolls back, so the probe needs no event of its own.
+      return ["INSERT INTO threshold_notices (org_id, month, threshold, event_id) VALUES ($1, '2024-02-01', 5, gen_random_uuid())", [org]];
     case "public.policy_documents":
       return ["INSERT INTO policy_documents (org_id, document_id, title) VALUES ($1, 'matrix-probe', 'Matrix Probe')", [org]];
     case "public.policy_passages":

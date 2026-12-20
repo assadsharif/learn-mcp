@@ -97,6 +97,10 @@ const ATTACKS: Record<string, () => Record<string, unknown>[]> = {
   view_draft: () => [spoof()],
   clear_draft: () => [spoof()],
   submit_draft: () => [{ order_number: "TENANCY-DRAFT-1", customer_email: c.b.customerEmail, ...spoof() }],
+  // Step 15: the outbox is read under A's company only; since=0 and every
+  // type ask for "everything there is". The target is A's own setting.
+  list_recent_events: () => [{ since: "0", limit: 50, ...spoof() }, { types: ["order.created", "sales.threshold_reached"], ...spoof() }],
+  set_monthly_sales_target: () => [{ ...spoof() }, { target: 4242, ...spoof() }],
 };
 
 describe("every tool, called by company A with company B's IDs and names", () => {

@@ -96,6 +96,8 @@ describe("the limit through /mcp", () => {
     submit_draft: { order_number: "RL-2" },
     update_company_playbook: { sales_targets: ["A probe target"] },
     update_company_settings: { currency: "PKR" },
+    // Step 15: changes the company's monthly target (not read-only).
+    set_monthly_sales_target: { target: 5000 },
   };
 
   it("every tool that isn't read-only is limited, and no read-only tool is", async () => {

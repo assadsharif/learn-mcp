@@ -183,7 +183,9 @@ describe("when the queue refuses the messages", () => {
     expect(textOf(reply)).toMatch(/nothing was imported.*try the same call again/);
     expect(textOf(reply)).not.toContain("queue is down");
 
-    const failed = (await importsOf(c.aAdmin.orgId)).at(-1)!;
+    // Find the failed import by its status, not by position: the list is sorted
+    // by creation time only, so a newer import made moments earlier can come last.
+    const failed = (await importsOf(c.aAdmin.orgId)).filter((i) => i.status === "failed").at(-1)!;
     expect(failed).toMatchObject({ status: "failed", sent: false, stop_reason: "The import couldn't be put on the queue. Nothing was imported." });
     // The log has the import's ID and size, and nothing from the file or the error.
     const lines = logged.mock.calls.map((call) => String(call[0]));

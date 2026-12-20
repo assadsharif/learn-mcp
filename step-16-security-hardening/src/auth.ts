@@ -6,6 +6,7 @@
 // client and token lives in D1 (env.AUTH_DB), which every copy of the Worker
 // shares.
 
+import { GRANTABLE_SCOPES } from "./scopes";
 import { env } from "cloudflare:workers";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -235,6 +236,9 @@ const createAuth = () => betterAuth({
     // MCP_RESOURCE.
     mcp({
       resource: MCP_RESOURCE,
+      // Step 16: the scopes a connection may ask for. Tokens carry them, and
+      // src/scopes.ts checks them per tool.
+      scopes: [...GRANTABLE_SCOPES],
       // Where a person is sent to sign in, and to approve the connection.
       loginPage: "/sign-in",
       consentPage: "/consent",

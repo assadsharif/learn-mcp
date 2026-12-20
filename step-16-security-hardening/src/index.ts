@@ -35,6 +35,7 @@ import {
 } from "./imports";
 import { type Draft, DraftSchema, MAX_QUANTITY, userStateOf } from "./user-state";
 import { limitWriteTools } from "./rate-limit";
+import { scopeChallengeFor } from "./scopes";
 import { openCursor, sealCursor } from "./cursor";
 import { currentModel, embed } from "./embed";
 import { MAX_PRODUCT_RESULTS, findProducts, searchPolicies } from "./policy-search";
@@ -126,6 +127,11 @@ function createServer(): McpServer {
   // Step 11: every tool registered below that isn't read-only first takes a
   // slot of the caller's write limit (src/rate-limit.ts). Keep this line
   // before the first tool.
+  // Step 16: each tool's scope rule comes from its annotations (src/scopes.ts),
+  // so a tool can't be registered without one.
+  const registerTool = server.registerTool.bind(server) as McpServer["registerTool"];
+  (server as { registerTool: McpServer["registerTool"] }).registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: unknown) =>
+    registerTool(name, { ...config, scopeChallenge: scopeChallengeFor(config.annotations) } as never, cb as never)) as McpServer["registerTool"];
   limitWriteTools(server);
 
   // Step 09: the widgets (MCP Apps), as ui:// resources (src/widgets.ts).

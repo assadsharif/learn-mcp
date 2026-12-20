@@ -65,7 +65,7 @@ export async function tokenFor(userId: string, orgId: string): Promise<string> {
         aud: MCP_URL,
         iss: `${ORIGIN}/api/auth`,
         azp: "test-client",
-        scope: "openid",
+        scope: "openid stockroom:read stockroom:write",
       },
     },
   });
@@ -144,7 +144,7 @@ export async function connect(cookie: string, userId: string, { resource = MCP_U
     response_type: "code",
     client_id: clientId,
     redirect_uri: REDIRECT_URI,
-    scope: "openid offline_access",
+    scope: "openid offline_access stockroom:read stockroom:write",
     state: "test-state",
     code_challenge: challenge,
     code_challenge_method: "S256",

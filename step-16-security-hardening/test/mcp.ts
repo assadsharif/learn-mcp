@@ -46,7 +46,18 @@ export async function rpc(token: string, method: string, params: Record<string, 
   return (await response.json()) as Reply;
 }
 
-export const callTool = (token: string, name: string, args: Record<string, unknown>) =>
-  rpc(token, "tools/call", { name, arguments: args }, name);
+// The destructive tools (step 16, src/confirm.ts) answer a first call with a
+// confirm_token when the client can't show a form. These helpers are for
+// tests that aren't about the confirmation itself, so they confirm the call
+// the way a fallback client would: the same call again with the token. The
+// confirmation tests (test/tenancy/confirm.test.ts) call the tools directly.
+const DESTRUCTIVE = new Set(["remove_member", "update_company_settings", "add_policy_document", "set_monthly_sales_target", "clear_draft"]);
+
+export const callTool = async (token: string, name: string, args: Record<string, unknown>) => {
+  const first = await rpc(token, "tools/call", { name, arguments: args }, name);
+  const confirm = (first.result as { structuredContent?: { confirm_token?: unknown } } | undefined)?.structuredContent?.confirm_token;
+  if (!DESTRUCTIVE.has(name) || typeof confirm !== "string") return first;
+  return rpc(token, "tools/call", { name, arguments: { ...args, confirm_token: confirm } }, name);
+};
 
 export const textOf = (reply: Reply) => reply.result?.content?.[0]?.text ?? "";

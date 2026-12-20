@@ -52,8 +52,8 @@ async function rpc(token: string, method: string, params: Record<string, unknown
   return (await response.json()) as Reply;
 }
 
-const callTool = (token: string, name: string, args: Record<string, unknown>) =>
-  rpc(token, "tools/call", { name, arguments: args }, name);
+// The shared helper confirms destructive tools the way a fallback client would (test/mcp.ts).
+import { callTool } from "./mcp";
 const textOf = (reply: Reply) => reply.result?.content?.[0]?.text ?? "";
 
 let alice: Connected;

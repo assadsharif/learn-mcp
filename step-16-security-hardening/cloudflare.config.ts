@@ -35,6 +35,9 @@ export default defineConfig({
 			// Declared, never valued here: the Worker needs this secret, and its value
 			// comes from .dev.vars locally and from the secret you set when deployed.
 			BETTER_AUTH_SECRET: bindings.secret(),
+			// Step 16: seals the confirmations (src/confirm.ts). At least 32 bytes; .dev.vars
+			// locally, `cf workers secrets update REQUEST_STATE_KEY` when deployed.
+			REQUEST_STATE_KEY: bindings.secret(),
 
 			// Better Auth's database: users, sessions, OAuth clients and tokens,
 			// companies and memberships. Auth data only; business data goes to Neon.

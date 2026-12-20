@@ -36,6 +36,7 @@ import {
 import { type Draft, DraftSchema, MAX_QUANTITY, userStateOf } from "./user-state";
 import { limitWriteTools } from "./rate-limit";
 import { scopeChallengeFor } from "./scopes";
+import { ConfirmTokenSchema, confirmFirst, confirmCodec } from "./confirm";
 import { openCursor, sealCursor } from "./cursor";
 import { currentModel, embed } from "./embed";
 import { MAX_PRODUCT_RESULTS, findProducts, searchPolicies } from "./policy-search";
@@ -123,7 +124,12 @@ function createServer(): McpServer {
   // and tasks/cancel, and lets generate_sales_report answer with a task.
   // Step 15: the Events extension (src/events-extension.ts) adds events/list,
   // events/subscribe and events/unsubscribe (webhook delivery).
-  const server = new McpServer({ name: "learn-mcp-step-16", version: "1.0.0" }, { extensions: [tasks, events] });
+  const server = new McpServer(
+    { name: "learn-mcp-step-16", version: "1.0.0" },
+    // Step 16: the SDK refuses any requestState this codec didn't seal for this
+    // company, user, tool and arguments (src/confirm.ts).
+    { extensions: [tasks, events], requestState: { verify: (state, ctx) => confirmCodec().verify(state, ctx) } },
+  );
   // Step 11: every tool registered below that isn't read-only first takes a
   // slot of the caller's write limit (src/rate-limit.ts). Keep this line
   // before the first tool.
@@ -272,6 +278,7 @@ function createServer(): McpServer {
         "Change one or more of the user's company settings: currency, fiscal year start month, sales threshold. Only company admins may do this; for a member it returns a 403 error and changes nothing. Give only the fields to change; the rest keep their values. Only call it when the user has asked for this change.",
       inputSchema: z
         .object({
+        confirm_token: ConfirmTokenSchema,
           currency: z
             .string()
             .trim()
@@ -299,8 +306,11 @@ function createServer(): McpServer {
       outputSchema: z.object({ settings: SettingsSchema, cacheCleared: z.boolean() }),
       annotations: OVERWRITES,
     },
-    async ({ currency, fiscal_year_start_month, sales_threshold }, ctx) => {
+    async ({ currency, fiscal_year_start_month, sales_threshold, confirm_token }, ctx) => {
       if (tenantOf(ctx).role !== "admin") return adminOnly("change company settings");
+      // Step 16: confirm before this runs (src/confirm.ts).
+      const gate = await confirmFirst(ctx, { tool: "update_company_settings", args: { currency, fiscal_year_start_month, sales_threshold }, word: "update_company_settings", summary: "Change the company settings you sent. Nothing else changes.", elicits: canAskInForm(ctx), confirmToken: confirm_token });
+      if (!gate.ok) return gate.reply;
       let result;
       try {
         result = await updateCompanySettings(ctx, {
@@ -448,13 +458,17 @@ function createServer(): McpServer {
       description:
         "Remove a person from the user's company by email. They lose access to this company on their very next request. Only company admins may do this; for a member it returns a 403 error. An admin can't remove themselves. Only call it when the user has asked to remove this person and confirmed it.",
       inputSchema: z.object({
+        confirm_token: ConfirmTokenSchema,
         email: z.email({ error: "must be the person's email address, for example sara@example.com" }).max(200).describe("The email address of the person to remove."),
       }),
       outputSchema: z.object({ removed: z.boolean(), email: z.string() }),
       annotations: OVERWRITES,
     },
-    async ({ email }, ctx) => {
+    async ({ email, confirm_token }, ctx) => {
       if (tenantOf(ctx).role !== "admin") return adminOnly("remove people");
+      // Step 16: confirm before this runs (src/confirm.ts).
+      const gate = await confirmFirst(ctx, { tool: "remove_member", args: { email }, word: email, summary: `Remove ${email} from the company. They lose access on their next call.`, elicits: canAskInForm(ctx), confirmToken: confirm_token });
+      if (!gate.ok) return gate.reply;
       let result;
       try {
         result = await removeMember(ctx, email);
@@ -1377,13 +1391,16 @@ function createServer(): McpServer {
       title: "Clear my draft order",
       description:
         "Throw away the user's own draft order: every product, its customer, and any unfinished submit. Orders already saved are not touched. Only call it when the user asks to discard or start the draft over.",
-      inputSchema: z.object({}),
+      inputSchema: z.object({ confirm_token: ConfirmTokenSchema }),
       outputSchema: z.object({ cleared_lines: z.number().int() }),
       // Destructive: the draft's contents are gone for good. Idempotent:
       // clearing an empty draft again changes nothing.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async (_args, ctx) => {
+    async ({ confirm_token }, ctx) => {
+      // Step 16: confirm before this runs (src/confirm.ts).
+      const gate = await confirmFirst(ctx, { tool: "clear_draft", args: {}, word: "clear_draft", summary: "Clear every line of your draft order.", elicits: canAskInForm(ctx), confirmToken: confirm_token });
+      if (!gate.ok) return gate.reply;
       let cleared;
       try {
         cleared = await userStateOf(ctx).clearDraft();
@@ -1573,6 +1590,7 @@ function createServer(): McpServer {
         "Only company admins may change it; for anyone else it returns an error. Pass null to turn the alert off. Leave target out to only see the current value. " +
         "This is not sales_threshold in update_company_settings, which is an amount for a single order.",
       inputSchema: z.object({
+        confirm_token: ConfirmTokenSchema,
         target: z
           .number()
           .positive()
@@ -1584,7 +1602,10 @@ function createServer(): McpServer {
       outputSchema: z.object({ monthly_sales_target: z.number().nullable(), changed: z.boolean() }),
       annotations: OVERWRITES,
     },
-    async ({ target }, ctx) => {
+    async ({ target, confirm_token }, ctx) => {
+      // Step 16: confirm before this runs (src/confirm.ts).
+      const gate = await confirmFirst(ctx, { tool: "set_monthly_sales_target", args: { target }, word: "set_monthly_sales_target", summary: `Set the monthly sales target to ${target ?? "none (clear it)"}.`, elicits: canAskInForm(ctx), confirmToken: confirm_token });
+      if (!gate.ok) return gate.reply;
       const tenant = tenantOf(ctx);
       if (target !== undefined && tenant.role !== "admin") return adminOnly("change the monthly sales target");
       let value: number | null;
@@ -1798,6 +1819,7 @@ function createServer(): McpServer {
         `At most ${MAX_RULES} rules of up to ${MAX_RULE_LENGTH} characters each, and ${MAX_DOCUMENT_LENGTH.toLocaleString("en-US")} characters in all. ` +
         "Replacing a document removes every rule of the old version that isn't in the new one, so send the WHOLE document, and only call this when an admin has asked to add or change that document.",
       inputSchema: z.object({
+        confirm_token: ConfirmTokenSchema,
         document_id: z
           .string()
           .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, { error: "must be lower-case letters, digits and dashes, e.g. \"credit-terms\"" })
@@ -1821,8 +1843,11 @@ function createServer(): McpServer {
       }),
       annotations: REPLACES,
     },
-    async ({ document_id, title, rules }, ctx) => {
+    async ({ document_id, title, rules, confirm_token }, ctx) => {
       if (tenantOf(ctx).role !== "admin") return adminOnly("add or change policy documents");
+      // Step 16: confirm before this runs (src/confirm.ts).
+      const gate = await confirmFirst(ctx, { tool: "add_policy_document", args: { document_id, title, rules }, word: document_id, summary: `Replace the policy document "${document_id}" with ${rules.split("\n").filter((line) => line.trim() !== "").length} rule(s). Its old rules are removed.`, elicits: canAskInForm(ctx), confirmToken: confirm_token });
+      if (!gate.ok) return gate.reply;
       let doc;
       try {
         doc = parsePolicyDocument(document_id, rules, title);

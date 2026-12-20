@@ -56,3 +56,7 @@ BETTER_AUTH_SECRET=replace-me-with-a-long-random-secret
 #   Not named CLOUDFLARE_API_TOKEN and not in .env, on purpose: cf uses a
 #   CLOUDFLARE_API_TOKEN it finds for deploys too. The deployed Worker needs
 #   no token at all: it reaches Workers AI through its AI binding.
+
+# Step 16: seals the confirmations for destructive tools (src/confirm.ts). At least
+# 32 random bytes, base64. Generate it once and keep it out of git.
+REQUEST_STATE_KEY=replace-me-with-32-random-bytes-base64

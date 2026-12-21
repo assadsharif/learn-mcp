@@ -14,15 +14,15 @@ Who did what: Claude wrote the code, the tests and SECURITY.md. I did the deploy
 
 ## My decisions
 
-1. Audit fail-open: I decided to keep audit logging fail-open because a temporary audit logging failure should not block normal business operations. However, the failure should still be recorded and monitored.
+1. Audit fail-open: I chose fail-open for audit logging because a temporary audit failure should not block normal business operations. The audit row is written after the tool executes, so a fail-closed approach could block the response even when the action had already succeeded. A retry might then create a duplicate action. Audit failures should still be recorded and monitored.
 
-2. Write-ahead revert: I decided to use write-ahead revert so that if an operation fails midway, the system has enough information to safely reverse the changes and avoid leaving inconsistent data.
+2. Write-ahead audit design: I tried a write-ahead audit design, but it failed typecheck and tests and required too many changes. I decided to remove it and keep the tested code from commit `8d42582`.
 
-3. Second ChatGPT account: I decided to register the company under my second ChatGPT account so I could test the MCP server with a separate account and verify that company-level isolation works correctly.
+3. ChatGPT and Neon company registration: My first ChatGPT sign-in was a Sign up by mistake, which created a separate company. Signing in again didn't help, because the browser cookie kept that account. I decided to register that company in Neon, and it became a second company for the isolation test.
 
-4. Migration 016: I decided to run migration 016 manually and verify its results in the Neon SQL Editor because database changes should be confirmed directly rather than blindly trusting the migration output.
+4. Migration 016: I decided to run migration 016 manually and verify its results in the Neon SQL Editor instead of blindly trusting the migration output.
 
-5. Neon write approvals: I decided to approve every Neon write operation before execution so I could review potentially destructive database changes and maintain control over my production data.
+5. Neon write approvals: I decided to approve every Neon write before execution so I could review database changes and maintain control over the test branch.
 
 ## Problems and fixes
 

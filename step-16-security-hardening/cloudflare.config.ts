@@ -68,7 +68,7 @@ export default defineConfig({
 			// (CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE).
 			// Never put a dev.connectionString here.
 			HYPERDRIVE: bindings.hyperdrive({
-				id: "00000000000000000000000000000000",
+				id: "778c14dca2cc418d8b4d1ee759d6c6a9",
 			}),
 			// The enterprise tier (TENANCY.md): a company with its own Neon database
 			// gets its own binding, named HYPERDRIVE_TENANT_<NAME>. The tenants table

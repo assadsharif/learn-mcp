@@ -1,0 +1,48 @@
+# Step 17 in CI: typecheck, every test (unit, integration, the cross-tenant
+# suite in test/tenancy/ and the tool evals' scoring tests), then the
+# architecture check (ARCHITECTURE.md, scripts/check-architecture.sh), which
+# fails a change that crosses a boundary even when every test passes.
+#
+# It needs no secrets and no Cloudflare login: `cf workers types` builds the
+# types from cloudflare.config.ts offline, the tests use a throwaway Postgres
+# with pgvector in Docker, local bindings only, the fixed test secrets in
+# vitest.config.ts and the deterministic test embedder instead of Workers AI.
+# The automated Claude API eval (npm run evals) is NOT run here: it costs
+# money and needs a deployed server.
+name: step-17
+
+on:
+  push:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17.yml"
+  pull_request:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+      - run: npm ci
+      # The same pgvector container the tests use locally (docker-compose.test.yml).
+      - run: npm run db:test:up
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run check:architecture
+      - if: always()
+        run: npm run db:test:down

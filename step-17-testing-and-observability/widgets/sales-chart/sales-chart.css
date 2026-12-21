@@ -1,0 +1,32 @@
+/* The sales chart. Colours come from theme.css (the host's own variables). */
+.chart {
+  margin: 0;
+}
+
+figcaption {
+  margin-bottom: 8px;
+}
+
+svg {
+  display: block;
+  overflow: visible;
+}
+
+.bar {
+  fill: var(--sr-accent);
+}
+
+.label,
+.value {
+  font: 12px var(--sr-font);
+  fill: var(--sr-text);
+}
+
+.value {
+  fill: var(--sr-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.axis {
+  stroke: var(--sr-border);
+}

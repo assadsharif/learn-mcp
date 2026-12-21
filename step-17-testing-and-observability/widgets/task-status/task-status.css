@@ -1,0 +1,71 @@
+/* The report's progress and figures. Colours come from theme.css (the host's own variables). */
+h1 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+p {
+  margin: 4px 0 8px;
+}
+
+ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+progress {
+  width: 100%;
+  accent-color: var(--sr-accent);
+}
+
+.ok {
+  color: var(--sr-success);
+}
+
+.total strong {
+  font-size: 20px;
+}
+
+.small {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+table {
+  width: 100%;
+  margin-bottom: 12px;
+  border-collapse: collapse;
+}
+
+caption {
+  padding: 4px 0;
+  text-align: left;
+  font-weight: 600;
+}
+
+th,
+td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--sr-border);
+  text-align: left;
+  font-weight: normal;
+}
+
+thead th {
+  color: var(--sr-text-muted);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  padding: 6px 12px;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  background: var(--sr-bg-alt);
+  color: var(--sr-text);
+  font: inherit;
+  cursor: pointer;
+}

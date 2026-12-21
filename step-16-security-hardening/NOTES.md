@@ -1,7 +1,5 @@
 # Step 16 notes: threat model and hardening
 
-DRAFT. Not committed. Asad to review and edit before any commit.
-
 Live server: https://learn-mcp-step-16.asad-misrani-sharif.workers.dev/mcp
 Route: [TO FILL: Semester edition / On my own / FDE Hackathon]
 Hours: in class [TO FILL] · at home [TO FILL] · total [TO FILL]
@@ -16,7 +14,15 @@ Who did what: Claude wrote the code, the tests and SECURITY.md. I did the deploy
 
 ## My decisions
 
-[TO FILL: the choices I made, including what I changed or refused from Claude's proposals, and why.]
+1. Audit fail-open: I decided to keep audit logging fail-open because a temporary audit logging failure should not block normal business operations. However, the failure should still be recorded and monitored.
+
+2. Write-ahead revert: I decided to use write-ahead revert so that if an operation fails midway, the system has enough information to safely reverse the changes and avoid leaving inconsistent data.
+
+3. Second ChatGPT account: I decided to register the company under my second ChatGPT account so I could test the MCP server with a separate account and verify that company-level isolation works correctly.
+
+4. Migration 016: I decided to run migration 016 manually and verify its results in the Neon SQL Editor because database changes should be confirmed directly rather than blindly trusting the migration output.
+
+5. Neon write approvals: I decided to approve every Neon write operation before execution so I could review potentially destructive database changes and maintain control over my production data.
 
 ## Problems and fixes
 
@@ -50,6 +56,6 @@ Practice: [TO FILL, the practice-questions skill gives this line]
 
 ## Reflection
 
-- What I learned:
-- What was hard, and how I got past it:
-- What I will learn next on my own:
+- What I learned: I learned how to secure an MCP server using token validation, permissions, input validation, confirmations and audit logs.
+- What was hard, and how I got past it: Understanding prompt injection and protecting confirmation state was challenging, but I worked through the documentation, tests and code step by step.
+- What I will learn next on my own: I will learn more about security testing, advanced authorization and how to protect AI agents from real-world attacks.

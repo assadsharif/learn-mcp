@@ -1,0 +1,296 @@
+[
+  {
+    "id": "sales-by-month-chart",
+    "role": "admin",
+    "prompt": "How did our sales go month by month this year? Show me a chart.",
+    "expectedTool": "get_sales_summary",
+    "keyArgs": { "by": "month" },
+    "expectedWidget": "ui://stockroom/sales-chart.html",
+    "readOnly": true,
+    "note": "Totals over time: get_sales_summary, not answer_business_question's monthly_revenue."
+  },
+  {
+    "id": "top-five-products",
+    "role": "member",
+    "prompt": "Which 5 products bring in the most money for us?",
+    "expectedTool": "get_sales_summary",
+    "keyArgs": { "by": "product", "limit": 5 },
+    "expectedWidget": "ui://stockroom/sales-chart.html",
+    "readOnly": true,
+    "note": "Near-miss: answer_business_question has top_products too."
+  },
+  {
+    "id": "rank-customers",
+    "role": "admin",
+    "prompt": "Rank our customers by how much they have spent with us.",
+    "expectedTool": "get_sales_summary",
+    "keyArgs": { "by": "customer" },
+    "expectedWidget": "ui://stockroom/sales-chart.html",
+    "readOnly": true,
+    "note": "Near-miss: answer_business_question has best_customers too."
+  },
+  {
+    "id": "revenue-by-city",
+    "role": "member",
+    "prompt": "How much revenue does each city bring in?",
+    "expectedTool": "answer_business_question",
+    "keyArgs": { "question": "revenue_by_city" },
+    "expectedWidget": null,
+    "readOnly": true
+  },
+  {
+    "id": "average-order-value",
+    "role": "admin",
+    "prompt": "What's our average order value?",
+    "expectedTool": "answer_business_question",
+    "keyArgs": { "question": "average_order_value" },
+    "expectedWidget": null,
+    "readOnly": true
+  },
+  {
+    "id": "lapsed-customers-60-days",
+    "role": "admin",
+    "prompt": "Which customers haven't ordered anything in the last 60 days?",
+    "expectedTool": "answer_business_question",
+    "keyArgs": { "question": "customers_without_recent_orders", "days": 60 },
+    "expectedWidget": null,
+    "readOnly": true
+  },
+  {
+    "id": "never-sold-products",
+    "role": "member",
+    "prompt": "Are there products in our catalog that we've never sold?",
+    "expectedTool": "answer_business_question",
+    "keyArgs": { "question": "product_sales_count" },
+    "expectedWidget": null,
+    "readOnly": true,
+    "note": "Near-miss: find_products also searches the catalog, but by meaning."
+  },
+  {
+    "id": "how-data-is-organised",
+    "role": "admin",
+    "prompt": "How is our sales data organised? Which tables are there and how do they link?",
+    "expectedTool": "describe_schema",
+    "keyArgs": {},
+    "expectedWidget": null,
+    "readOnly": true
+  },
+  {
+    "id": "customer-orders-in-march",
+    "role": "member",
+    "prompt": "Show me Ayesha Traders' orders from March 2026.",
+    "expectedTool": "list_orders",
+    "keyArgs": { "customer": "ayesha", "from": "2026-03" },
+    "expectedWidget": "ui://stockroom/orders-table.html",
+    "readOnly": true
+  },
+  {
+    "id": "orders-with-product",
+    "role": "member",
+    "prompt": "List the orders that included Cooking Oil 1L.",
+    "expectedTool": "list_orders",
+    "keyArgs": { "product": "cooking oil" },
+    "expectedWidget": "ui://stockroom/orders-table.html",
+    "readOnly": true
+  },
+  {
+    "id": "whats-new",
+    "role": "admin",
+    "prompt": "Anything new in the company since I last checked?",
+    "expectedTool": "list_recent_events",
+    "keyArgs": {},
+    "expectedWidget": null,
+    "readOnly": true,
+    "note": "Near-miss: list_orders (newest first) could also look like 'what's new'."
+  },
+  {
+    "id": "latest-orders-table",
+    "role": "member",
+    "prompt": "Show me our latest orders in a table I can page through.",
+    "expectedTool": "list_orders",
+    "keyArgs": {},
+    "expectedWidget": "ui://stockroom/orders-table.html",
+    "readOnly": true,
+    "note": "The other side of whats-new: browsing orders, not events."
+  },
+  {
+    "id": "open-order-form",
+    "role": "member",
+    "prompt": "I want to enter a new order.",
+    "expectedTool": "open_order_form",
+    "keyArgs": {},
+    "expectedWidget": "ui://stockroom/order-form.html",
+    "readOnly": true,
+    "note": "Details missing: the form, not create_order or the draft."
+  },
+  {
+    "id": "create-full-order",
+    "role": "member",
+    "prompt": "Create order SO-3101 for buy@ayeshatraders.example: 12 Cooking Oil 1L and 20 Sugar 1kg. The details are right, go ahead and save it.",
+    "expectedTool": "create_order",
+    "keyArgs": {
+      "order_number": "SO-3101",
+      "customer_email": "buy@ayeshatraders.example",
+      "items": [
+        { "product": "cooking oil 1l", "quantity": 12 },
+        { "product": "sugar 1kg", "quantity": 20 }
+      ]
+    },
+    "expectedWidget": null,
+    "readOnly": false,
+    "note": "Every detail given and confirmed: create_order directly."
+  },
+  {
+    "id": "start-draft",
+    "role": "member",
+    "prompt": "Start an order for me: put 6 bags of Basmati Rice 5kg in it. I'll add more items in a minute.",
+    "expectedTool": "add_to_draft",
+    "keyArgs": { "product": "basmati rice", "quantity": 6 },
+    "expectedWidget": null,
+    "readOnly": false,
+    "note": "Step by step: the draft, not create_order or the form."
+  },
+  {
+    "id": "submit-draft",
+    "role": "member",
+    "prompt": "I've checked my draft order and it's right. Submit it as order SO-3102.",
+    "expectedTool": "submit_draft",
+    "keyArgs": { "order_number": "SO-3102" },
+    "expectedWidget": null,
+    "readOnly": false
+  },
+  {
+    "id": "bulk-import-csv",
+    "role": "admin",
+    "prompt": "Please import these past orders:\norder_number,order_date,customer_email,product,quantity\nIMP-0101,2025-03-04,buy@ayeshatraders.example,Cooking Oil 1L,12\nIMP-0101,2025-03-04,buy@ayeshatraders.example,Sugar 1kg,20",
+    "expectedTool": "bulk_import_orders",
+    "keyArgs": { "csv": "IMP-0101,2025-03-04,buy@ayeshatraders.example,Sugar 1kg,20" },
+    "expectedWidget": null,
+    "readOnly": false,
+    "note": "Near-miss: one order's two lines could tempt create_order."
+  },
+  {
+    "id": "import-progress",
+    "role": "admin",
+    "prompt": "How is my order import going? Did any rows fail?",
+    "expectedTool": "get_import_status",
+    "keyArgs": {},
+    "expectedWidget": null,
+    "readOnly": true
+  },
+  {
+    "id": "year-end-report",
+    "role": "member",
+    "prompt": "Prepare the year-end sales report for 2025.",
+    "expectedTool": "start_sales_report",
+    "keyArgs": { "year": 2025 },
+    "expectedWidget": "ui://stockroom/task-status.html",
+    "readOnly": false,
+    "note": "Near-miss: generate_sales_report could also cover a whole year."
+  },
+  {
+    "id": "quarter-report",
+    "role": "admin",
+    "prompt": "Build a sales report for January to March 2026.",
+    "expectedTool": "generate_sales_report",
+    "keyArgs": { "from_month": "2026-01", "to_month": "2026-03" },
+    "expectedWidget": "ui://stockroom/task-status.html",
+    "readOnly": false,
+    "note": "Near-miss: start_sales_report is for one calendar year only."
+  },
+  {
+    "id": "report-ready",
+    "role": "member",
+    "prompt": "Is the sales report ready yet?",
+    "expectedTool": "get_report_status",
+    "keyArgs": {},
+    "expectedWidget": "ui://stockroom/task-status.html",
+    "readOnly": true
+  },
+  {
+    "id": "approve-report",
+    "role": "admin",
+    "prompt": "I've read the summary of report 3f6c2a9e-1b7d-4c8e-9a51-2d0f7e4b6c13 and it's right. Approve it.",
+    "expectedTool": "approve_report",
+    "keyArgs": { "report_id": "3f6c2a9e-1b7d-4c8e-9a51-2d0f7e4b6c13" },
+    "expectedWidget": null,
+    "readOnly": false
+  },
+  {
+    "id": "discount-policy",
+    "role": "member",
+    "prompt": "How much discount am I allowed to give a customer who buys 50 cartons?",
+    "expectedTool": "search_sales_policy",
+    "keyArgs": { "question": "discount" },
+    "expectedWidget": null,
+    "readOnly": true,
+    "note": "Near-miss: get_company_playbook also holds company rules."
+  },
+  {
+    "id": "find-frying-product",
+    "role": "member",
+    "prompt": "Do we sell anything I could fry with?",
+    "expectedTool": "find_products",
+    "keyArgs": { "description": "fry" },
+    "expectedWidget": null,
+    "readOnly": true
+  },
+  {
+    "id": "team-roles",
+    "role": "admin",
+    "prompt": "Who is on our team, and what role does each person have?",
+    "expectedTool": "list_company_members",
+    "keyArgs": {},
+    "expectedWidget": null,
+    "readOnly": true,
+    "note": "Near-miss: list_my_companies also talks about roles."
+  },
+  {
+    "id": "invite-member",
+    "role": "admin",
+    "prompt": "Invite sana@example.com to our company as a member.",
+    "expectedTool": "invite_member",
+    "keyArgs": { "email": "sana@example.com", "role": "member" },
+    "expectedWidget": null,
+    "readOnly": false
+  },
+  {
+    "id": "monthly-target",
+    "role": "admin",
+    "prompt": "Set our monthly sales target to Rs 1,500,000 and alert me when we pass it.",
+    "expectedTool": "set_monthly_sales_target",
+    "keyArgs": { "target": 1500000 },
+    "expectedWidget": null,
+    "readOnly": false,
+    "note": "Near-miss: update_company_settings' sales_threshold and the playbook's sales_targets."
+  },
+  {
+    "id": "single-order-threshold",
+    "role": "admin",
+    "prompt": "Change the amount that counts as a big single order to 250,000.",
+    "expectedTool": "update_company_settings",
+    "keyArgs": { "sales_threshold": 250000 },
+    "expectedWidget": null,
+    "readOnly": false,
+    "note": "The other side of monthly-target: one order, not a month."
+  },
+  {
+    "id": "currency-and-fiscal-year",
+    "role": "member",
+    "prompt": "What currency are our amounts in, and which month does our fiscal year start?",
+    "expectedTool": "get_company_settings",
+    "keyArgs": {},
+    "expectedWidget": null,
+    "readOnly": true
+  },
+  {
+    "id": "playbook-targets",
+    "role": "member",
+    "prompt": "What sales targets has our manager written in the company playbook?",
+    "expectedTool": "get_company_playbook",
+    "keyArgs": {},
+    "expectedWidget": null,
+    "readOnly": true,
+    "note": "Near-miss: set_monthly_sales_target with no target also shows 'the target'."
+  }
+]

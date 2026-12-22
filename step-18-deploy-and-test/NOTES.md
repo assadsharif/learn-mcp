@@ -1,7 +1,7 @@
 # Step 18 notes: deploy and test
 
 Live server: https://learn-mcp-step-18.asad-misrani-sharif.workers.dev/mcp
-Hours: total [12 to 14]
+Hours: total [10 to 14]
 
 ## Defence video (pass/fail gate)
 

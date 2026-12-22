@@ -1,0 +1,9 @@
+/* The page buttons under the orders table. The table's own look is in
+   widgets/shared/components/components.css. */
+.orders-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}

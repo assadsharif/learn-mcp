@@ -1,0 +1,79 @@
+# Copy to .dev.vars (git-ignored) for local runs. Wrangler hands every line of
+# .dev.vars to the Worker as a variable, so it holds ONLY what the Worker
+# needs: no database connection string of any kind.
+BETTER_AUTH_URL=http://localhost:8787
+# At least 32 random bytes, e.g. from: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-me-with-a-long-random-secret
+
+# ---------------------------------------------------------------------------
+# More git-ignored files, each with ONE connection string per line:
+#
+# .env  (the Worker's local database, through the HYPERDRIVE binding)
+#   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:PASSWORD@DIRECT-HOST/neondb?sslmode=require
+#   Neon project learn-mcp-step-18, branch step-20, DIRECT host (no -pooler), as stockroom_app, so
+#   local runs use the same least-privilege role as production. It must be
+#   in .env or your shell: Wrangler ignores it in .dev.vars (tested with
+#   wrangler 4.171.0; with it only in .dev.vars, `wrangler dev` won't start).
+#
+# There is no step-20-dev branch in either project: step-20 is dev AND
+# production, so the -dev files below hold the same string as the others,
+# and every "dev" script changes the branch the deployed Worker will use.
+#
+# .dev.vars.step-20-dev  (migrations, seeds and checks on step-20)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# .dev.vars.step-20  (the same, on the step-20 production branch)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# The enterprise tier (step 07): a company's own Neon project,
+# learn-mcp-step-07-enterprise. Step 17 has NO branch there: the project is at
+# the free plan's 10 branches. So the enterprise line and files below don't
+# exist, and the scripts that read them (db:migrate:all and the like) don't
+# run. Never point them at step 16's branch: a step 17 migration would change
+# it. The tests still cover this tier, on a Docker database. If a slot frees
+# up, make the branch step-20 from step-19, then fill these in:
+#
+# .env, a SECOND line (the dedicated database, through the
+# HYPERDRIVE_TENANT_ENTERPRISE binding; wrangler dev won't start without it)
+#   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_ENTERPRISE=postgresql://stockroom_app:PASSWORD@DIRECT-HOST/neondb?sslmode=require
+#   The enterprise project's step-20 branch, DIRECT host, as stockroom_app.
+#
+# .dev.vars.step-20-enterprise-dev  (the enterprise step-20 branch, OWNER; same as the next file)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# .dev.vars.step-20-enterprise  (the enterprise step-20 branch, OWNER)
+#   DATABASE_URL=postgresql://neondb_owner:PASSWORD@HOST/neondb?sslmode=require
+#
+# npm run db:migrate:all:dev   the same branches:  step-20, then the enterprise step-20 branch
+# npm run db:migrate:all       step-20, then the enterprise step-20 branch
+#
+# The owner strings are read only by the npm db:* scripts (node --env-file),
+# never by the Worker.
+#
+# .dev.vars.workers-ai  (npm run embed: bge-m3 through Workers AI's REST API)
+#   WORKERS_AI_ACCOUNT_ID=your-32-character-cloudflare-account-id
+#   WORKERS_AI_API_TOKEN=a-token-with-ONLY-the-Workers-AI-permission
+#   Not named CLOUDFLARE_API_TOKEN and not in .env, on purpose: cf uses a
+#   CLOUDFLARE_API_TOKEN it finds for deploys too. The deployed Worker needs
+#   no token at all: it reaches Workers AI through its AI binding.
+#
+# .dev.vars.evals  (npm run evals: the automated tool-choice eval, step 17)
+#   ANTHROPIC_API_KEY=a-claude-api-key   (each run costs a little; leave it out and the script only points to evals/manual-pass.md)
+#   EVAL_MCP_URL=https://learn-mcp-step-20.YOUR-SUBDOMAIN.workers.dev/mcp
+#   EVAL_MCP_TOKEN=a-staging-access-token-for-a-test-account
+#   Read only by scripts/evals.ts, never by the Worker.
+
+# Step 16 (kept in step 17): seals the confirmations for destructive tools (src/confirm.ts). At least
+# 32 random bytes, base64. Generate it once and keep it out of git.
+REQUEST_STATE_KEY=replace-me-with-32-random-bytes-base64
+
+# Step 17: signs list_orders page cursors (src/cursor.ts), its own secret
+# (ARCHITECTURE.md rule C). At least 32 characters; 32 random bytes, base64.
+CURSOR_SECRET=replace-me-with-32-random-bytes-base64
+
+# Step 20: Stripe in TEST mode only (test keys start with sk_test_ and whsec_).
+# Copy these into your own .dev.vars and fill them in. Never commit real values.
+# STRIPE_SECRET_KEY=sk_test_replace-me
+# STRIPE_WEBHOOK_SECRET=whsec_replace-me
+# STRIPE_PRICE_PRO=price_replace-me
+# STRIPE_PRICE_TEAM=price_replace-me

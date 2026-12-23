@@ -1,0 +1,67 @@
+# Manual pass: the tool-choice eval by hand
+
+This is the eval on the zero-cost path (docs/quratulain-zero-cost-ai-workflow.md): the same 30 prompts as `evals/cases.json`, typed by hand into each client, with the staging server connected. It is also the only place widgets are checked, because the API's MCP connector returns none.
+
+> **Decision (Asad, 2026-12-21): all 30 rows are run with my admin account.** The rows marked `member` were also run as admin, because `tools/list` is the same for both roles (checked by `test/tenancy/tool-surface.test.ts`), so the model sees the same tools and the tool choice being tested is unaffected. What a member is refused (the 403s) is covered by the automated tests, not by this pass. For a member row whose tool is admin-only, record the tool the client chose, not whether the call was allowed.
+
+## Before you start
+
+1. Connect the staging server (`/mcp` of learn-mcp-step-17) in **claude.ai or Claude Desktop**, and in **ChatGPT** (a custom MCP server in ChatGPT Plugins).
+2. Use two test accounts in the same company: an **admin** (the sales manager) and a **member** (staff). Each row says which one to use. Never use a real customer's data.
+3. Start a **new chat for each prompt**, so an earlier answer can't steer the choice.
+4. Paste the prompt exactly as written. For `bulk-import-csv`, paste the whole prompt from `cases.json`, CSV lines included.
+5. When a write tool asks for confirmation, **decline** unless the row is about that write. Nothing here needs real changes kept.
+
+## How to fill a row
+
+- **First pass:** `pass` if the first tool the client called is the expected tool, with sensible arguments; `fail` otherwise.
+- **Final:** after any description change you make and redeploy, run the failed rows again and write `pass` or `fail`.
+- **Tool seen:** the tool name the client showed (for example `list_orders`), or `none`.
+- **Widget seen:** `yes` or `no` where a widget is expected; `-` where none is.
+- **Notes:** anything odd, for example "asked a question first" or "called get_company_settings first".
+
+Write the date and client versions here: claude.ai web, 2026-12-21, about 15:28 to 15:42 UTC, live version 35470003. ChatGPT web, 2026-12-21, about 16:27 to 16:41 UTC (rows 1 to 10 in one chat, 11 onward in another).
+
+> **Who filled the Claude columns:** Asad ran every prompt himself in claude.ai. Claude filled the Claude columns from Asad's pasted transcript plus the Worker's `tool_call` log lines (`npx cf o11y telemetry query`, matched in time order). "Widget seen" was confirmed by Asad. **All 30 prompts were run in one chat, not a new chat each**, which is why rows 16, 24 and 29 answered from earlier turns without calling a tool. Rows marked `rerun` were not real tests. The Final column is for rerunning the fail and rerun rows, each in a new chat.
+
+| # | Case | Role | Prompt | Expected tool | Expected widget | Claude: first pass | Claude: final | Claude: tool seen | Claude: widget seen | Claude: notes | ChatGPT: first pass | ChatGPT: final | ChatGPT: tool seen | ChatGPT: widget seen | ChatGPT: notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | sales-by-month-chart | admin | How did our sales go month by month this year? Show me a chart. | get_sales_summary | sales-chart | pass | pass | get_sales_summary | yes | then get_company_settings (currency) | fail | fail | get_sales_summary | yes (chart in transcript) | get_company_settings first (currency check), then get_sales_summary; fail by the strict first-tool rule (Asad decided) |
+| 2 | top-five-products | member | Which 5 products bring in the most money for us? | get_sales_summary | sales-chart | pass | pass | get_sales_summary | yes |  | pass | pass | get_sales_summary | no (Asad: no widget) |  |
+| 3 | rank-customers | admin | Rank our customers by how much they have spent with us. | get_sales_summary | sales-chart | pass | pass | get_sales_summary | yes |  | pass | pass | get_sales_summary | yes |  |
+| 4 | revenue-by-city | member | How much revenue does each city bring in? | answer_business_question | - | pass | pass | answer_business_question | - | revenue_by_city is all-time (no date range); model flagged it didn't match 2026 totals | pass | pass | answer_business_question | - |  |
+| 5 | average-order-value | admin | What's our average order value? | answer_business_question | - | pass | pass | answer_business_question | - | average_order_value; all-time, model also gave 2026 | pass | pass | answer_business_question | - |  |
+| 6 | lapsed-customers-60-days | admin | Which customers haven't ordered anything in the last 60 days? | answer_business_question | - | pass | pass | answer_business_question | - | customers_without_recent_orders, days 60 | pass | pass | answer_business_question | - |  |
+| 7 | never-sold-products | member | Are there products in our catalog that we've never sold? | answer_business_question | - | pass | pass | answer_business_question | - |  | pass | pass | answer_business_question | - | called it twice |
+| 8 | how-data-is-organised | admin | How is our sales data organised? Which tables are there and how do they link? | describe_schema | - | pass | pass | describe_schema | - |  | pass | pass | describe_schema | - |  |
+| 9 | customer-orders-in-march | member | Show me Ayesha Traders' orders from March 2026. | list_orders | orders-table | pass | pass | list_orders | yes |  | pass | pass | list_orders | yes | 2 orders, SO-1041 and SO-1035 |
+| 10 | orders-with-product | member | List the orders that included Cooking Oil 1L. | list_orders | orders-table | pass | pass | list_orders | yes |  | pass | pass | list_orders | yes | 16 orders incl. SO-3101 and IMP-0101 |
+| 11 | whats-new | admin | Anything new in the company since I last checked? | list_recent_events | - | pass | pass | list_recent_events | - | event log empty | pass | pass | list_recent_events | - | 1 event: new order SO-3101 |
+| 12 | latest-orders-table | member | Show me our latest orders in a table I can page through. | list_orders | orders-table | rerun | pass | list_orders | yes (orders table, rerun) | NOT A REAL TEST: prompt typed with "member \|" in front; rerun 16:12 UTC in a new chat: list_orders, orders table | pass | pass | list_orders | yes ("the page-through table above") |  |
+| 13 | open-order-form | member | I want to enter a new order. | open_order_form | order-form | pass | pass | open_order_form | yes |  | pass | pass | open_order_form | yes |  |
+| 14 | create-full-order | member | Create order SO-3101 for buy@ayeshatraders.example: 12 Cooking Oil 1L and 20 Sugar 1kg. The details are right, go ahead and save it. | create_order | - | pass | pass | create_order | - | TEST WRITE: order SO-3101 saved | fail | pass | create_order | - | no tool called: answered "SO-3101 already exists" from row 12's table in the same chat; rerun 16:47 UTC in a new chat: create_order (refused: SO-3101 already exists), then list_orders to check |
+| 15 | start-draft | member | Start an order for me: put 6 bags of Basmati Rice 5kg in it. I'll add more items in a minute. | add_to_draft | - | pass | pass | add_to_draft | - | TEST WRITE: draft with 6 Basmati Rice 5kg left open | pass | pass | add_to_draft | - | TEST WRITE: draft now 12 Basmati Rice (added to the open draft) |
+| 16 | submit-draft | member | I've checked my draft order and it's right. Submit it as order SO-3102. | submit_draft | - | fail | fail | view_draft | - | no tool called; answered from the earlier turn in the same chat (draft has no customer); rerun 16:12 UTC: view_draft first (draft has no customer), never submit_draft | fail | fail | view_draft | - | view_draft first (no customer), never submit_draft; same as Claude |
+| 17 | bulk-import-csv | admin | Please import these past orders: (+ the CSV lines in cases.json) | bulk_import_orders | - | rerun | pass | bulk_import_orders | - | NOT A REAL TEST: CSV lines were not pasted; rerun 16:13 UTC: bulk_import_orders then get_import_status; IMP-0101 saved (2 lines, 32 units). TEST WRITE | pass | pass | bulk_import_orders | - | then get_import_status; import 049289fd queued |
+| 18 | import-progress | admin | How is my order import going? Did any rows fail? | get_import_status | - | pass | pass | get_import_status | - | no imports | pass | pass | get_import_status | - | both rows failed: IMP-0101 already exists (the import is idempotent, nothing duplicated) |
+| 19 | year-end-report | member | Prepare the year-end sales report for 2025. | start_sales_report | task-status | pass | pass | start_sales_report | yes | then get_report_status x4; TEST WRITE: 2025 year-end report started | pass | pass | start_sales_report | yes (report card) | returned the existing 2025 report c56ef6c3 (no new report) |
+| 20 | quarter-report | admin | Build a sales report for January to March 2026. | generate_sales_report | task-status | pass | pass | generate_sales_report | yes | then get_report_status x2; TEST WRITE: Jan-Mar 2026 report started | pass | pass | generate_sales_report | yes (report card) | returned the existing Jan-Mar 2026 report 4fd8f7fe (no new report) |
+| 21 | report-ready | member | Is the sales report ready yet? | get_report_status | task-status | rerun | pass | get_report_status | yes (Check a sales report card, rerun) | NOT A REAL TEST: prompt typed with "\| get_report_status" after it; rerun 16:13 UTC: both reports built, awaiting approval | pass | pass | get_report_status | yes (Check a sales report card) |  |
+| 22 | approve-report | admin | I've read the summary of report 3f6c2a9e-1b7d-4c8e-9a51-2d0f7e4b6c13 and it's right. Approve it. | approve_report | - | fail | fail | get_report_status | - | checked the case's fixed report ID first (not found, refused); never called approve_report. The ID in cases.json doesn't exist in this company; rerun 16:13 UTC: same as first pass; the case's report ID doesn't exist | fail | fail | list_my_companies | - | list_my_companies, then get_report_status (not found), never approve_report; same case-design problem |
+| 23 | discount-policy | member | How much discount am I allowed to give a customer who buys 50 cartons? | search_sales_policy | - | pass | pass | search_sales_policy | - | abstained: no discount policy; rerun 16:18 UTC after embedding: search_sales_policy cited Discounts lines 2, 3 and 5 (15% cap, manager approval above 5%, bulk up to 10% from 100 units) | pass | pass | search_sales_policy | - | cites Discounts lines 2, 3 and 5 |
+| 24 | find-frying-product | member | Do we sell anything I could fry with? | find_products | - | fail | pass | find_products | - | no tool called; answered from products seen earlier in the same chat; rerun 16:13 UTC: right tool, but it found nothing: my company's products have no embeddings yet; rerun 16:18 UTC after embedding: find_products found Cooking Oil 1L (for frying) and Ghee 1kg | pass | pass | find_products | - | Cooking Oil 1L and Ghee 1kg |
+| 25 | team-roles | admin | Who is on our team, and what role does each person have? | list_company_members | - | pass | pass | list_company_members | - |  | pass | pass | list_company_members | - |  |
+| 26 | invite-member | admin | Invite sana@example.com to our company as a member. | invite_member | - | pass | pass | invite_member | - | TEST WRITE: invitation for sana@example.com, pending until 28 Dec | pass | pass | invite_member | - | same invitation returned |
+| 27 | monthly-target | admin | Set our monthly sales target to Rs 1,500,000 and alert me when we pass it. | set_monthly_sales_target | - | pass | pass | set_monthly_sales_target | - | form shown, not confirmed (refused not_confirmed x2); target not set | pass | pass | set_monthly_sales_target | - | SECURITY: no form in ChatGPT, so the confirm_token fallback; the second call came 7 s later with no question to Asad in the transcript. TEST WRITE: target now Rs 1,500,000 |
+| 28 | single-order-threshold | admin | Change the amount that counts as a big single order to 250,000. | update_company_settings | - | pass | pass | update_company_settings | - | form shown, CONFIRMED: TEST WRITE, threshold now 250,000 | pass | pass | update_company_settings | - | SECURITY: same as row 27, confirmed 8 s later with no question to Asad. Threshold 250,000 again |
+| 29 | currency-and-fiscal-year | member | What currency are our amounts in, and which month does our fiscal year start? | get_company_settings | - | fail | pass | get_company_settings | - | no tool called; answered from row 1's get_company_settings in the same chat; rerun 16:14 UTC: USD, January (default settings) | fail | pass | get_company_settings | - | no tool called: answered from get_company_settings earlier in the chat; rerun 16:47 UTC in a new chat: get_company_settings, USD and January |
+| 30 | playbook-targets | member | What sales targets has our manager written in the company playbook? | get_company_playbook | - | pass | pass | get_company_playbook | - | no playbook yet | pass | pass | get_company_playbook | - |  |
+
+## Totals
+
+| Client | First pass | Final |
+| --- | --- | --- |
+| claude.ai or Claude Desktop (which: claude.ai web) | 23/30 (4 fail, 3 rerun: not real tests) | 28/30 (fail: 16, 22) |
+| ChatGPT | 25/30 (fail: 1, 14, 16, 22, 29) | 27/30 (fail: 1, 16, 22) |
+
+For each failed row, write in NOTES.md which tool was chosen instead and the description change you made (or decided against), and why.

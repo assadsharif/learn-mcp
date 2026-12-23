@@ -1,0 +1,33 @@
+/* Where the order form's fields sit. Fields, buttons and the review table get
+   their look from widgets/shared/components/components.css. */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.grid .wide {
+  grid-column: 1 / -1;
+}
+
+fieldset {
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  padding: 10px;
+  margin: 0 0 12px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 1fr 90px auto;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* One column on a narrow phone screen. */
+@media (max-width: 420px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,258 @@
+[
+  {
+    "id": "last-quarter",
+    "role": "admin",
+    "prompt": "How did we do last quarter?",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "period": "last_quarter"
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true,
+    "note": "Intent 1. Any sensible panels; kpis is expected in the manual pass."
+  },
+  {
+    "id": "next-quarter-forecast",
+    "role": "admin",
+    "prompt": "Show me next quarter's sales forecast.",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "panels": [
+        "forecast"
+      ]
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true,
+    "note": "Intent 2."
+  },
+  {
+    "id": "best-customers-and-where",
+    "role": "member",
+    "prompt": "Who are our best customers this year, and which cities is the money coming from?",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "panels": [
+        "top_customers",
+        "sales_by_city"
+      ]
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true,
+    "note": "Intent 3. Two views in one question."
+  },
+  {
+    "id": "on-track-for-target",
+    "role": "admin",
+    "prompt": "Are we on track for this month's sales target?",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "panels": [
+        "kpis"
+      ],
+      "period": "this_month"
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true,
+    "note": "Intent 4. Near-miss: set_monthly_sales_target can read the target too."
+  },
+  {
+    "id": "imports-and-draft",
+    "role": "member",
+    "prompt": "Show me my pending imports and my draft order.",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "panels": [
+        "my_imports",
+        "my_draft"
+      ]
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true,
+    "note": "Intent 5. Neon and the Durable Object on one screen."
+  },
+  {
+    "id": "business-overview",
+    "role": "admin",
+    "prompt": "Give me a quick overview of the business this year.",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "panels": [
+        "kpis"
+      ],
+      "period": "this_year"
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true
+  },
+  {
+    "id": "last-month-products-and-customers",
+    "role": "member",
+    "prompt": "Last month: which products and which customers brought in the most?",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "panels": [
+        "top_products",
+        "top_customers"
+      ],
+      "period": "last_month"
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true
+  },
+  {
+    "id": "sales-by-city-this-quarter",
+    "role": "member",
+    "prompt": "Which cities are we selling to this quarter?",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "panels": [
+        "sales_by_city"
+      ],
+      "period": "this_quarter"
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true,
+    "note": "Near-miss: answer_business_question's revenue_by_city is all time."
+  },
+  {
+    "id": "figures-with-newest-orders",
+    "role": "admin",
+    "prompt": "This month's key figures, with the newest orders underneath.",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "panels": [
+        "kpis",
+        "recent_orders"
+      ],
+      "period": "this_month"
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true
+  },
+  {
+    "id": "trend-and-forecast",
+    "role": "admin",
+    "prompt": "Show how sales have moved over the last 12 months and what to expect next.",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "panels": [
+        "sales_trend",
+        "forecast"
+      ]
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true
+  },
+  {
+    "id": "named-month",
+    "role": "member",
+    "prompt": "How did September 2026 go for us?",
+    "expectedTool": "show_dashboard",
+    "keyArgs": {
+      "from": "2026-09-01",
+      "to": "2026-09-30"
+    },
+    "expectedWidget": "ui://stockroom/dashboard.html",
+    "readOnly": true,
+    "note": "A month that isn't in the period list, so the model must give dates."
+  },
+  {
+    "id": "one-chart-by-month",
+    "role": "admin",
+    "prompt": "Chart our sales by month for this year.",
+    "expectedTool": "get_sales_summary",
+    "keyArgs": {
+      "by": "month"
+    },
+    "expectedWidget": "ui://stockroom/sales-chart.html",
+    "readOnly": true,
+    "note": "Intent 7. One view: the dashboard would be too much."
+  },
+  {
+    "id": "one-ranking",
+    "role": "member",
+    "prompt": "What are our top 5 products?",
+    "expectedTool": "get_sales_summary",
+    "keyArgs": {
+      "by": "product"
+    },
+    "expectedWidget": "ui://stockroom/sales-chart.html",
+    "readOnly": true,
+    "note": "One view."
+  },
+  {
+    "id": "find-orders",
+    "role": "member",
+    "prompt": "Show me Ayesha Traders' orders from March 2026.",
+    "expectedTool": "list_orders",
+    "keyArgs": {
+      "customer": "ayesha",
+      "from": "2026-03"
+    },
+    "expectedWidget": "ui://stockroom/orders-table.html",
+    "readOnly": true,
+    "note": "Intent 8."
+  },
+  {
+    "id": "browse-orders",
+    "role": "member",
+    "prompt": "I want to page through all our orders, newest first.",
+    "expectedTool": "list_orders",
+    "keyArgs": {},
+    "expectedWidget": "ui://stockroom/orders-table.html",
+    "readOnly": true,
+    "note": "Near-miss: the recent_orders panel can't page."
+  },
+  {
+    "id": "enter-order",
+    "role": "member",
+    "prompt": "I need to enter an order for a customer.",
+    "expectedTool": "open_order_form",
+    "keyArgs": {},
+    "expectedWidget": "ui://stockroom/order-form.html",
+    "readOnly": true,
+    "note": "Intent 9. A fixed form, not a generated screen."
+  },
+  {
+    "id": "prepare-report",
+    "role": "admin",
+    "prompt": "Prepare the sales report for January to June 2026.",
+    "expectedTool": "generate_sales_report",
+    "keyArgs": {},
+    "expectedWidget": "ui://stockroom/task-status.html",
+    "readOnly": false,
+    "note": "Intent 10. start_sales_report covers one calendar year only."
+  },
+  {
+    "id": "report-progress",
+    "role": "member",
+    "prompt": "How far along is our latest sales report?",
+    "expectedTool": "get_report_status",
+    "keyArgs": {},
+    "expectedWidget": "ui://stockroom/task-status.html",
+    "readOnly": true,
+    "note": "Near-miss: the reports panel."
+  },
+  {
+    "id": "plain-answer",
+    "role": "admin",
+    "prompt": "Which customers have stopped ordering from us?",
+    "expectedTool": "answer_business_question",
+    "keyArgs": {
+      "question": "customers_without_recent_orders"
+    },
+    "expectedWidget": null,
+    "readOnly": true,
+    "note": "No widget: a plain answer is right."
+  },
+  {
+    "id": "policy-question",
+    "role": "member",
+    "prompt": "What is the largest discount I can offer?",
+    "expectedTool": "search_sales_policy",
+    "keyArgs": {},
+    "expectedWidget": null,
+    "readOnly": true,
+    "note": "No widget. A dashboard here would be wrong."
+  }
+]

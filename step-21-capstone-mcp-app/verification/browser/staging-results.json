@@ -1,0 +1,279 @@
+{
+ "stock-table": {
+  "products": [
+   {
+    "sku": "RICE-5KG",
+    "name": "Basmati Rice 5kg",
+    "unit": "bag",
+    "onHand": 88,
+    "onOrder": 0,
+    "reorderPoint": 30,
+    "reorderQuantity": 100,
+    "status": "ok"
+   },
+   {
+    "sku": "SOAP-BAR",
+    "name": "Bath Soap",
+    "unit": "bar",
+    "onHand": 412,
+    "onOrder": 0,
+    "reorderPoint": 100,
+    "reorderQuantity": 400,
+    "status": "ok"
+   },
+   {
+    "sku": "TEA-250G",
+    "name": "Black Tea 250g",
+    "unit": "box",
+    "onHand": 151,
+    "onOrder": 0,
+    "reorderPoint": 50,
+    "reorderQuantity": 120,
+    "status": "ok"
+   },
+   {
+    "sku": "OIL-1L",
+    "name": "Cooking Oil 1L",
+    "unit": "bottle",
+    "onHand": 180,
+    "onOrder": 0,
+    "reorderPoint": 60,
+    "reorderQuantity": 240,
+    "status": "ok"
+   },
+   {
+    "sku": "SUGAR-1KG",
+    "name": "Sugar 1kg",
+    "unit": "bag",
+    "onHand": 460,
+    "onOrder": 120,
+    "reorderPoint": 80,
+    "reorderQuantity": 300,
+    "status": "ok"
+   },
+   {
+    "sku": "FLOUR-10KG",
+    "name": "Wheat Flour 10kg",
+    "unit": "bag",
+    "onHand": 93,
+    "onOrder": 0,
+    "reorderPoint": 25,
+    "reorderQuantity": 80,
+    "status": "ok"
+   }
+  ],
+  "total": 6
+ },
+ "reorder-form": {
+  "suppliers": [
+   {
+    "name": "Clifton Wholesale",
+    "leadTimeDays": 7,
+    "items": [
+     {
+      "sku": "RICE-5KG",
+      "name": "Basmati Rice 5kg",
+      "unit": "bag",
+      "unitCost": 1890,
+      "onHand": 88,
+      "onOrder": 0,
+      "reorderPoint": 30,
+      "suggested": 0
+     },
+     {
+      "sku": "SOAP-BAR",
+      "name": "Bath Soap",
+      "unit": "bar",
+      "unitCost": 85,
+      "onHand": 412,
+      "onOrder": 0,
+      "reorderPoint": 100,
+      "suggested": 0
+     },
+     {
+      "sku": "TEA-250G",
+      "name": "Black Tea 250g",
+      "unit": "box",
+      "unitCost": 390,
+      "onHand": 151,
+      "onOrder": 0,
+      "reorderPoint": 50,
+      "suggested": 0
+     },
+     {
+      "sku": "OIL-1L",
+      "name": "Cooking Oil 1L",
+      "unit": "bottle",
+      "unitCost": 495,
+      "onHand": 180,
+      "onOrder": 0,
+      "reorderPoint": 60,
+      "suggested": 0
+     }
+    ]
+   },
+   {
+    "name": "Karachi Mills",
+    "leadTimeDays": 3,
+    "items": [
+     {
+      "sku": "OIL-1L",
+      "name": "Cooking Oil 1L",
+      "unit": "bottle",
+      "unitCost": 540,
+      "onHand": 180,
+      "onOrder": 0,
+      "reorderPoint": 60,
+      "suggested": 0
+     },
+     {
+      "sku": "SUGAR-1KG",
+      "name": "Sugar 1kg",
+      "unit": "bag",
+      "unitCost": 145,
+      "onHand": 460,
+      "onOrder": 120,
+      "reorderPoint": 80,
+      "suggested": 0
+     },
+     {
+      "sku": "FLOUR-10KG",
+      "name": "Wheat Flour 10kg",
+      "unit": "bag",
+      "unitCost": 1380,
+      "onHand": 93,
+      "onOrder": 0,
+      "reorderPoint": 25,
+      "suggested": 0
+     }
+    ]
+   }
+  ],
+  "truncated": false,
+  "currency": "PKR"
+ },
+ "order-card": {
+  "order": {
+   "orderNumber": "PO-0006",
+   "supplier": "Karachi Mills",
+   "status": "ordered",
+   "createdOn": "2026-12-24",
+   "dueOn": "2026-12-27",
+   "overdue": false,
+   "lines": 1,
+   "total": 17400,
+   "supplierEmail": "orders@karachimills.example",
+   "paymentTerms": "30 days after delivery",
+   "note": "",
+   "items": [
+    {
+     "sku": "SUGAR-1KG",
+     "name": "Sugar 1kg",
+     "unit": "bag",
+     "quantity": 120,
+     "unitCost": 145,
+     "lineTotal": 17400
+    }
+   ],
+   "history": [
+    {
+     "event": "created",
+     "at": "2026-12-24T09:56:02.659Z",
+     "byApp": false,
+     "reason": ""
+    },
+    {
+     "event": "approved",
+     "at": "2026-12-24T10:20:03.400Z",
+     "byApp": false,
+     "reason": ""
+    },
+    {
+     "event": "ordered",
+     "at": "2026-12-24T10:20:09.340Z",
+     "byApp": true,
+     "reason": ""
+    }
+   ]
+  },
+  "currency": "PKR",
+  "youMay": [
+   "receive"
+  ]
+ },
+ "dashboard": {
+  "panels": [
+   {
+    "panel": "key_figures",
+    "figures": {
+     "products": 6,
+     "low": 0,
+     "out": 0,
+     "stockValue": 544370,
+     "unpriced": 0,
+     "waitingApproval": 0,
+     "onTheWay": 1,
+     "onTheWayValue": 17400,
+     "overdue": 0
+    }
+   },
+   {
+    "panel": "low_stock",
+    "products": [],
+    "total": 0
+   },
+   {
+    "panel": "open_orders",
+    "orders": [
+     {
+      "orderNumber": "PO-0006",
+      "supplier": "Karachi Mills",
+      "status": "ordered",
+      "createdOn": "2026-12-24",
+      "dueOn": "2026-12-27",
+      "overdue": false,
+      "lines": 1,
+      "total": 17400
+     }
+    ],
+    "total": 1
+   },
+   {
+    "panel": "top_sellers",
+    "products": [
+     {
+      "sku": "SUGAR-1KG",
+      "name": "Sugar 1kg",
+      "sold": 282
+     },
+     {
+      "sku": "SOAP-BAR",
+      "name": "Bath Soap",
+      "sold": 242
+     },
+     {
+      "sku": "OIL-1L",
+      "name": "Cooking Oil 1L",
+      "sold": 182
+     },
+     {
+      "sku": "TEA-250G",
+      "name": "Black Tea 250g",
+      "sold": 149
+     },
+     {
+      "sku": "FLOUR-10KG",
+      "name": "Wheat Flour 10kg",
+      "sold": 102
+     },
+     {
+      "sku": "RICE-5KG",
+      "name": "Basmati Rice 5kg",
+      "sold": 82
+     }
+    ]
+   }
+  ],
+  "currency": "PKR"
+ }
+}

@@ -1,0 +1,79 @@
+# Step 21, Stockroom Inventory.
+#
+# Every push to step 21: typecheck, every test (with the cross-tenant suite in
+# test/tenancy/), then the architecture check. These need no secrets: the tests
+# use a throwaway Postgres in Docker and local bindings only.
+#
+# A deploy never happens on a push. A person starts it (Actions > step-21 > Run
+# workflow) and picks staging or production, and the checks must pass first.
+# Each GitHub environment (step-21-staging, step-21-production) holds its own
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; turn on "Required reviewers"
+# for step-21-production, so a named person approves each release.
+# The Claude API eval (npm run evals) is not run here: it costs money.
+name: step-21
+
+on:
+  push:
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21.yml"
+  pull_request:
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21.yml"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: step-21-capstone-mcp-app
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+      - run: npm ci
+      - run: npm run db:test:up
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run check:architecture
+      - if: always()
+        run: npm run db:test:down
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: step-21-${{ inputs.target }}
+    # One deploy at a time, and never cancel one half way.
+    concurrency:
+      group: step-21-deploy-${{ inputs.target }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+      - run: npm ci
+      - run: npm run ${{ inputs.target == 'production' && 'deploy' || 'deploy:staging' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -1,18 +1,17 @@
 # Verification: Stockroom Inventory (step 21)
 
-**Draft.** Levels 1 and 2 ran on Claude's cloud machine on the date below. Levels 3 and 4 need staging. No commit yet: fill in the commit and repeat levels 1 and 2 in CI before tagging.
+**Draft.** Levels 1 and 2 ran on Claude's cloud machine on the date below. Level 3 ran against staging data. Level 4 ran on staging and production data. No commit yet: fill in the commit and repeat levels 1 and 2 in CI before tagging.
 
 | Level | What ran | Result | Evidence |
 | --- | --- | --- | --- |
 | 1. Source code | typecheck (server and screens), architecture check | pass, 2026-12-24 | `npm run typecheck`, `npm run check:architecture`; CI run: (link) |
 | 2. Automated tests | the whole suite, with every tool attacked from another company | pass, 287 tests, 2026-12-24 | `npm test`; CI run: (link) |
 | 2. Evals | 25 prompts by hand on staging: claude.ai and ChatGPT in full, Claude Desktop 5 of them. The Claude API run was not done | claude.ai: all 25 reach the right tool after two fixes (first pass 21). ChatGPT: 24 of 25, one spoiled by the test. Desktop: 4 of 5 | `evals/results/`, `evals/manual-pass.md` |
-| 3. Browser (by hand so far, not by an agent: `claude*.png`, `chatgpt*.png`) | the four screens in claude.ai and ChatGPT, on staging, as two test users | not run | `verification/browser/` |
-| 4. Domain | the oracle cases | not run | `verification/oracle.md` |
+| 3. Browser | the four built screens in a real Chromium driven by Claude (Playwright), each with the result the staging server returned to Asad's manager account; dark at 720 px and light at 360 px | 8 of 8 pass: 46 values readable at each size, no console error, nothing wider than the page, 2026-12-24 | `verification/browser/check.cjs`, `staging-results.json`, `*.png` |
+| 3. Real clients, by hand | stock table, order card and dashboard in claude.ai and ChatGPT, on production, opened by Asad | the same numbers in both | `claude*.png`, `chatgpt*.png` |
+| 4. Domain | 5 questions from the client's tests, answered with plain SQL on Neon and compared with the server and its screens | 6 of 6 rows match, 2026-12-24 | `verification/oracle.md` |
 
 Levels 1 and 2 also passed on Asad's own computer on 2026-12-24, with PostgreSQL 18 in Docker (286 tests). What level 2 does not cover: the tests ran on PostgreSQL 16 in Claude's environment and on PostgreSQL 18 in Docker on Asad's computer (18 in CI and on Neon), a local queue and a local Workflow. Real Queues, Workflows, Hyperdrive and sign-in in a client are checked on staging only.
-
-The four screens were also looked at in a real browser through a small stand-in for the chat app, light and dark, before this draft. That is not level 3, because no real client was involved.
 
 ## What failed and what changed
 
@@ -21,4 +20,8 @@ The four screens were also looked at in a real browser through a small stand-in 
 
 ## What was not verified
 
-Everything marked "not run" above.
+- **The oracle is not independent.** Claude wrote its SQL, at Asad's request, and Claude also wrote the server.
+- The evals through the Claude API.
+- **No agent has driven claude.ai or ChatGPT.** Claude in Chrome was tried on 2026-12-24 and refused, because claude.ai is a blocked site for it. So level 3 uses a small stand-in for the chat app, and the real clients were checked by Asad's own eyes.
+- **Buttons were not pressed at level 3,** only the screens read. The manager's screens only: no staff account has signed in to staging.
+- On the stock value: Claude multiplied the staging levels by the lowest prices separately and got the same PKR 544,370. That is a check, not an oracle, because Claude also wrote the server.

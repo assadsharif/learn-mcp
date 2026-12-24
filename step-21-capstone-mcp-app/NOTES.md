@@ -2,9 +2,11 @@ Live server: https://learn-mcp-step-21.asad-misrani-sharif.workers.dev/mcp
 
 # Step 21 notes: Stockroom Inventory (capstone)
 
-- Demo video (up to 3 minutes): (link)
-- Project defence (up to 10 minutes): (link)
-- Hours: (Asad fills in)
+- Demo video (up to 3 minutes): not recorded. The shop owner did not want to be on video (Asad). The script is in section 7
+- Project defence (up to 10 minutes): https://drive.google.com/file/d/1Mn5yN-ErJL6Q4EcMnAeP4UUr589XB9Zh/view?usp=sharing
+- Hours: 12 to 14
+
+## 1. The product
 
 ## 1. The product
 
@@ -22,8 +24,8 @@ Stockroom Inventory: an AI-native stock and purchasing app for small distributor
 | 3NF schema | `db/migrations/005_inventory.sql`. The stock level is never stored: it is the sum of `stock_movements` |
 | Four screens | stock table, reorder form, order card, dashboard (`widgets/`) |
 | Security, tests, logs | SECURITY.md, `test/`, OBSERVABILITY.md |
-| Verification | VERIFICATION.md (levels 3 and 4 still to do) |
-| Staging and production | `cloudflare.config.ts` modes, `.github/workflows/step-21.yml` (staging is live, production not deployed yet) |
+| Verification | VERIFICATION.md, all four levels |
+| Staging and production | `cloudflare.config.ts` modes, `.github/workflows/step-21.yml` (both are live) |
 
 **Extras chosen (two)**
 
@@ -93,12 +95,13 @@ To show the app with sample data instead: `npm run db:seed -- <company-id> karac
 | Delivery in parts | One delivery per order; order the missing part again |
 | One stock level per product | No warehouses, batches or expiry dates |
 | Orders waiting for approval | Expire after 14 days |
+| Staff can see supplier prices (the client in CLIENT.md doesn't want that) | Don't invite staff until it changes; the owner works alone |
 | No rate limit | See SECURITY.md, section 5 |
 | CSV of at most 2,000 lines and 100,000 bytes | Split the file |
 
 ## 7. Demo script (three minutes)
 
-Before: staging, a company with the `karachi` sample, one browser as manager and one as staff. Practise the approval once.
+Before: a company with a fresh `karachi` sample (production has one; staging's stock has been changed by testing). Best with one browser as manager and one as staff; with only a manager account, the manager can do every line. Practise the approval once, on staging.
 
 | Time | Do and say |
 | --- | --- |
@@ -166,10 +169,10 @@ The set is in `evals/cases.json`. It can also run through the Claude API's MCP c
 
 ## 11. Required reading
 
-(Asad: one short paragraph after reading "Sell the work, not the software" and the three pages after it: which service you would sell first, to whom, and at what price per result.)
+After reading the four required pages, I learned that customers are more interested in business outcomes than the software itself. My first service will be a **Weekly Stock and Reorder Review Service** for small grocery stores, retailers and distributors. I will use Stockroom Inventory with AI to review stock levels, identify low-stock products, prepare reorder recommendations and draft purchase orders. A human manager will review and approve every purchase order before it is sent to a supplier. I propose an initial price of **PKR 2,000 per accepted weekly stock and reorder report**, or PKR 8,000 for four weekly reports per month. This is an initial pilot price that I will validate with real business owners after calculating hosting, AI and support costs. My goal is to sell an accurate, reviewed stock and purchasing result rather than simply selling access to software.
 
 ## Reflection
 
-- What I learned:
-- What was hard, and how I got past it:
-- What I will learn next on my own:
+- What I learned: I learned how to turn a real business brief into a complete MCP application, design a multi-tenant architecture, protect company data, and choose technologies based on actual client needs rather than adding unnecessary features.
+- What was hard, and how I got past it: The hardest part was bringing authentication, tenant isolation, database design, MCP tools, interactive UI, testing, and deployment together. I approached the work step by step, reviewed the architecture, tested each component, and fixed issues along the way.
+- What I will learn next on my own: I will improve my skills in production-grade MCP applications, AI agent workflows, security, observability, and building reliable AI-powered products for real businesses.

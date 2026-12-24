@@ -1,11 +1,11 @@
 # Verification: Stockroom Inventory (step 21)
 
-**Draft.** Levels 1 and 2 ran on Claude's cloud machine on the date below. Level 3 ran against staging data. Level 4 ran on staging and production data. No commit yet: fill in the commit and repeat levels 1 and 2 in CI before tagging.
+Checked on 2026-12-24. Levels 1 and 2 passed in CI for commit `9ef152f`, with PostgreSQL 18. Later commits changed only documents. Level 3 ran against staging data, and level 4 on staging and production data.
 
 | Level | What ran | Result | Evidence |
 | --- | --- | --- | --- |
-| 1. Source code | typecheck (server and screens), architecture check | pass, 2026-12-24 | `npm run typecheck`, `npm run check:architecture`; CI run: (link) |
-| 2. Automated tests | the whole suite, with every tool attacked from another company | pass, 287 tests, 2026-12-24 | `npm test`; CI run: (link) |
+| 1. Source code | typecheck (server and screens), architecture check | pass, 2026-12-24 | `npm run typecheck`, `npm run check:architecture`; CI run: [GitHub Actions, commit 9ef152f](https://github.com/assadsharif/learn-mcp/actions/runs/51583486426) |
+| 2. Automated tests | the whole suite, with every tool attacked from another company | pass, 287 tests, 2026-12-24 | `npm test`; CI run: [GitHub Actions, commit 9ef152f](https://github.com/assadsharif/learn-mcp/actions/runs/51583486426) |
 | 2. Evals | 25 prompts by hand on staging: claude.ai and ChatGPT in full, Claude Desktop 5 of them. The Claude API run was not done | claude.ai: all 25 reach the right tool after two fixes (first pass 21). ChatGPT: 24 of 25, one spoiled by the test. Desktop: 4 of 5 | `evals/results/`, `evals/manual-pass.md` |
 | 3. Browser | the four built screens in a real Chromium driven by Claude (Playwright), each with the result the staging server returned to Asad's manager account; dark at 720 px and light at 360 px | 8 of 8 pass: 46 values readable at each size, no console error, nothing wider than the page, 2026-12-24 | `verification/browser/check.cjs`, `staging-results.json`, `*.png` |
 | 3. Real clients, by hand | stock table, order card and dashboard in claude.ai and ChatGPT, on production, opened by Asad | the same numbers in both | `claude*.png`, `chatgpt*.png` |

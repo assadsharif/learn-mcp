@@ -1,0 +1,153 @@
+Live server: (not deployed yet; the /mcp URL goes here)
+
+# Step 21 notes: Stockroom Inventory (capstone)
+
+- Demo video (up to 3 minutes): (link)
+- Project defence (up to 10 minutes): (link)
+- Hours: (Asad fills in)
+
+## 1. The product
+
+Stockroom Inventory: an AI-native stock and purchasing app for small distributors and retailers. People ask Claude or ChatGPT about their stock, and the right screen appears in the chat. Two roles: **staff** (look, record sales and counts, ask for orders, receive deliveries) and **manager** (all of that, plus approve orders, change products and prices, manage people).
+
+## 2. Design
+
+**Core rows**
+
+| Row | Where |
+| --- | --- |
+| Tools for products, stock, suppliers, purchase orders | 25 tools in `src/tools-*.ts` |
+| Sign-in, companies, roles | Better Auth on D1, `src/auth.ts`, `src/identity.ts` |
+| Tenant isolation | forced row-level security, `src/tenant.ts`, `src/db.ts`, `test/tenancy/` |
+| 3NF schema | `db/migrations/005_inventory.sql`. The stock level is never stored: it is the sum of `stock_movements` |
+| Four screens | stock table, reorder form, order card, dashboard (`widgets/`) |
+| Security, tests, logs | SECURITY.md, `test/`, OBSERVABILITY.md |
+| Verification | VERIFICATION.md (levels 3 and 4 still to do) |
+| Staging and production | `cloudflare.config.ts` modes, `.github/workflows/step-21.yml` (staging not created yet) |
+
+**Extras chosen (two)**
+
+1. **CSV import of a stock count or a supplier price list (Queues, step 12).**
+   - Need: a count is one file with hundreds of lines, and the owner must know which lines failed.
+   - Why not simpler: one tool call can run out of time on a big file, and a half-finished import would hide what broke.
+   - Cost: three queue operations per message of lines; 1 million a month are included in the $5 plan.
+   - Fallback: none needed, it is server-side.
+2. **Purchase-order approval and delivery reminders (Workflows, step 13).**
+   - Need: a manager may take days to approve, and a delivery takes days or weeks.
+   - Why not simpler: a tool call can't wait for days, and a queue has no memory of where an order is.
+   - Cost: a few steps per order; 500,000 a month are included in the $5 plan.
+   - Fallback: none needed. Every app sees plain tools.
+   - **Honest limit:** the app sends no email. "Ordered" means approved and ready: the person sends it to the supplier. A reminder appears on the order's card and in the lists; nobody gets a message.
+
+**Extras left out:** prompts and resources (the tools cover it) · company SSO (small shops have no identity provider) · dedicated database (nobody asked; the router refuses such a company rather than use the shared database) · search by meaning (codes and names are enough) · skills (the reorder rules fit in the tool descriptions) · Durable Objects (orders are saved in Neon; this also leaves out the rate limit, see section 6) · Tasks (nothing keeps a person waiting) · events · self-serve billing (the price is agreed per client) · directory listing.
+
+## 3. Architecture
+
+```mermaid
+flowchart LR
+  U["Staff or manager<br/>in Claude or ChatGPT"] -->|"OAuth token"| W["Worker /mcp<br/>25 tools, 4 screens"]
+  U -->|"presses Approve"| P["/approve page"]
+  P --> D1
+  W --> D1[("D1<br/>sign-in, roles, approvals")]
+  W --> KV[("KV<br/>settings, 5-minute copy")]
+  W --> H["Hyperdrive"] --> N[("Neon Postgres<br/>row-level security")]
+  W -->|"CSV lines"| Q["Queue"] --> C["Consumer<br/>checks the role again"] --> H
+  Q -.->|"after 3 retries"| DL["Dead-letter queue<br/>lines reported as failed"] --> H
+  W -->|"one run per order"| F["Workflow<br/>approve, place, wait, remind"] --> H
+```
+
+The company comes only from the signed token, is checked against D1 on every call, and is set inside each Neon transaction. Rules: ARCHITECTURE.md.
+
+## 4. Resources
+
+| | Production | Staging |
+| --- | --- | --- |
+| Worker | `learn-mcp-step-21` | `learn-mcp-step-21-staging` |
+| D1 | `learn-mcp-step-21-auth` (created, 3 migrations applied) | not created |
+| KV | `learn-mcp-step-21-settings` (created) | not created |
+| Neon | branch `step-21` (created), database `inventory` (**not created**) | own branch, not created |
+| Hyperdrive | not created | not created |
+| Queues | `learn-mcp-step-21-csv-imports` and `-dlq`, not created | `learn-mcp-step-21-staging-csv-imports` and `-dlq` |
+| Workflow | `learn-mcp-step-21-purchase-order`, made by the first deploy | `learn-mcp-step-21-staging-purchase-order` |
+
+Staging and production share nothing. An empty id in `cloudflare.config.ts` makes Cloudflare refuse the deploy (checked with a dry run). The D1 database has one unused table, `ssoProvider`, from migration 0002, copied from step 20.
+
+## 5. Setting up a new client
+
+1. The manager connects the `/mcp` URL in Claude or ChatGPT, signs up, and gets their own company with the role manager.
+2. Find the company's ID (the `id` in D1's `organization` table) and register it: `npm run db:set-tier -- <company-id> shared`. Until then every call is refused.
+3. Settings: "Set our currency to PKR and remind us every 2 days."
+4. Add the products and suppliers in the chat, then import the price list and the first stock count as CSV. Check the failed lines.
+5. Invite the staff. The app gives a link; the manager sends it. **The person's email must be marked as verified in D1 first**, because the app sends no email (section 6).
+6. Run the client's five acceptance tests from CLIENT.md with them.
+
+To show the app with sample data instead: `npm run db:seed -- <company-id> karachi` (or `bolan`).
+
+## 6. Known limits and fallbacks
+
+| Limit | What happens instead |
+| --- | --- |
+| No email: no order to the supplier, no reminder message, no email verification | The order card has the supplier's contact; reminders show in the app; an invited person's email is marked as verified by hand |
+| An app that can't show screens | Every tool also answers in text |
+| An app without URL elicitation | The approval link comes as plain text, and the model repeats the call after the person has approved |
+| Delivery in parts | One delivery per order; order the missing part again |
+| One stock level per product | No warehouses, batches or expiry dates |
+| Orders waiting for approval | Expire after 14 days |
+| No rate limit | See SECURITY.md, section 5 |
+| CSV of at most 2,000 lines and 100,000 bytes | Split the file |
+
+## 7. Demo script (three minutes)
+
+Before: staging, a company with the `karachi` sample, one browser as manager and one as staff. Practise the approval once.
+
+| Time | Do and say |
+| --- | --- |
+| 0:00 | "A small distributor runs out of cooking oil because the numbers live in a notebook. This is Stockroom Inventory, inside the AI app they already use." |
+| 0:15 | Staff: **"What's running low?"** The stock table opens. |
+| 0:35 | Staff: **"What should we order, and from whom?"** The form opens, filled in, cheapest supplier first. Change one number and send it. |
+| 1:05 | Manager: **"Which orders are waiting for my approval?"**, then **"Let me see that one."** The order card opens. |
+| 1:25 | Manager: **"Approve it."** Show the approval page: "The AI can't press this button. Only the manager can." |
+| 1:50 | Staff: **"The order arrived, but 10 are missing."** The stock goes up by what really came. |
+| 2:10 | Staff: paste a five-line count with one wrong code. "Four lines saved, and it says which one failed and why." |
+| 2:35 | Manager: **"How are we doing?"** The dashboard opens. |
+| 2:50 | "Another company on the same server sees none of this, and there is a test for every tool to prove it." |
+
+## 8. Price
+
+**Suggested by Claude; Asad decides, and checks it with the client (CLIENT.md).**
+
+| Cost per month (prices read on 2026-12-24) | One client | Ten clients |
+| --- | --- | --- |
+| Cloudflare Workers Paid ($5, includes far more than this uses) | $5.00 | $5.00 |
+| Neon Launch compute, $0.106 per CU-hour at 0.25 CU (one client: 10 hours, 26 days; ten: awake all the time) | $6.89 | $19.35 |
+| Neon storage, $0.35 per GB (1 GB; 5 GB) | $0.35 | $1.75 |
+| **Total** | **$12.24** | **$26.10 (about $2.60 each)** |
+
+Sources: [Cloudflare Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [Neon plans](https://neon.com/docs/introduction/plans). The hours and gigabytes are guesses until a real client uses it. The client pays for Claude or ChatGPT themselves.
+
+**Suggested price: $79 a month per company, up to 10 people, plus $250 once for setup.** Hosting is small, so support time decides the price: two hours a month per client is the real cost. For the client, it has to be worth less than one avoided stock-out a month. A first client could get three months at half price for feedback and a testimonial.
+
+## 9. Evaluation results
+
+Not run yet. 25 prompts in `evals/cases.json`; by hand in `evals/manual-pass.md`; through the Claude API's MCP connector with `npm run evals` (needs staging and a key).
+
+## 10. Who did what, and what went wrong
+
+- **Claude** wrote the code, tests, screens and the drafts of these documents. **Asad** chose the product's two extras, approved creating the D1, KV and Neon resources and running the D1 migrations, and decides everything that is deployed.
+- Claude's first clean-up of the step 20 code broke sign-in. It was put right before the product was built on it.
+- Claude first wrote the roles as admin and member, not manager and staff as agreed in the design. Fixed with real roles, not just new labels.
+- The sample stock went below zero for three products, found by looking at the screens and by a new test.
+- The queue consumer only knew production's queue name, found while writing the staging config. Imports on staging would never have run.
+- ARCHITECTURE.md's rules were fitted to the new files by Claude in the first version; none was loosened.
+- The tests ran on PostgreSQL 16 in Claude's environment, not 18, because it has no Docker. CI uses 18.
+- Not tried yet: a real sign-in, a real client, the real Queue and Workflow, any deploy.
+
+## 11. Required reading
+
+(Asad: one short paragraph after reading "Sell the work, not the software" and the three pages after it: which service you would sell first, to whom, and at what price per result.)
+
+## Reflection
+
+- What I learned:
+- What was hard, and how I got past it:
+- What I will learn next on my own:

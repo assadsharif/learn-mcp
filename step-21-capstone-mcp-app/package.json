@@ -1,0 +1,64 @@
+{
+  "name": "learn-mcp-step-21",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:widgets": "node scripts/build-widgets.ts",
+    "dev": "npm run build:widgets && cf dev",
+    "deploy": "npm run build:widgets && cf deploy",
+    "deploy:staging": "npm run build:widgets && cf deploy --mode staging",
+    "typecheck": "npm run build:widgets && cf workers types && tsc && tsc -p tsconfig.widgets.json",
+    "test": "npm run build:widgets && vitest run",
+    "check:architecture": "bash scripts/check-architecture.sh",
+    "auth:generate": "auth generate --config scripts/auth-schema.config.ts",
+    "auth:migrate:local": "cf d1 migrations apply dc384438-f812-4225-9f1b-ecfbde151827 --dir migrations --local",
+    "auth:migrate:remote": "cf d1 migrations apply dc384438-f812-4225-9f1b-ecfbde151827 --dir migrations",
+    "db:migrate": "node --env-file=.dev.vars.step-21 scripts/migrate.ts",
+    "db:status": "node --env-file=.dev.vars.step-21 scripts/migrate.ts --status",
+    "db:check-role": "node --env-file=.dev.vars.step-21 scripts/check-role.ts",
+    "db:set-tier": "node --env-file=.dev.vars.step-21 scripts/set-tier.ts",
+    "db:seed": "node --env-file=.dev.vars.step-21 scripts/seed-company.ts",
+    "db:migrate:staging": "node --env-file=.dev.vars.step-21-staging scripts/migrate.ts",
+    "db:check-role:staging": "node --env-file=.dev.vars.step-21-staging scripts/check-role.ts",
+    "db:set-tier:staging": "node --env-file=.dev.vars.step-21-staging scripts/set-tier.ts",
+    "db:seed:staging": "node --env-file=.dev.vars.step-21-staging scripts/seed-company.ts",
+    "evals": "node scripts/evals.ts",
+    "db:test:up": "docker compose -f docker-compose.test.yml up -d --wait",
+    "db:test:down": "docker compose -f docker-compose.test.yml down"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.30",
+    "@better-auth/mcp": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/server": "2.6.0",
+    "agents": "0.35.0",
+    "better-auth": "1.7.30",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "agents": {
+      "@modelcontextprotocol/server": "$@modelcontextprotocol/server"
+    }
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.23.0",
+    "@cloudflare/vite-plugin": "2.0.3",
+    "@cloudflare/vitest-plugin": "1.12.0",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "auth": "1.7.30",
+    "cf": "1.1.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "4.1.12"
+  }
+}

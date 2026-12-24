@@ -1,0 +1,27 @@
+.order header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.order h1 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.order p {
+  margin: 6px 0 10px;
+  overflow-wrap: anywhere;
+}
+
+.history {
+  margin: 12px 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--sr-border);
+  list-style: none;
+}
+
+.history li {
+  margin: 6px 0;
+}

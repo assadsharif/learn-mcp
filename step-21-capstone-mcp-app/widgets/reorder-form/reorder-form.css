@@ -1,0 +1,8 @@
+/* Where the form's parts sit; their look is in components.css. */
+.lines {
+  margin: 12px 0;
+}
+
+.lines input {
+  width: 80px;
+}

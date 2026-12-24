@@ -1,0 +1,238 @@
+/*
+ * The look of the shared components (KpiRow, BarChart, Table, Form, Badge). Colours come only from theme.css, so every widget follows the
+ * host's theme and a colour is changed in one place.
+ */
+
+/* --- shared by all: buttons, a heading with a quiet note beside it --- */
+button {
+  font: inherit;
+  color: var(--sr-text);
+  background: var(--sr-bg-alt);
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--sr-accent);
+  color: var(--sr-bg);
+  border-color: var(--sr-accent);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ok {
+  color: var(--sr-success);
+}
+
+.small {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* --- KpiCard --- */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.kpi {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+}
+
+.kpi dt {
+  color: var(--sr-text-muted);
+}
+
+.kpi dd {
+  margin: 0;
+}
+
+.kpi .kpi-value {
+  font-size: 17px;
+  white-space: nowrap;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Chart --- */
+.chart {
+  margin: 0;
+}
+
+.chart figcaption {
+  margin-bottom: 8px;
+}
+
+.chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.chart .series-1 {
+  fill: var(--sr-series-1);
+}
+
+.chart .series-2 {
+  fill: var(--sr-series-2);
+}
+
+.chart .hit {
+  fill: transparent;
+}
+
+.chart .mark:hover .hit {
+  fill: var(--sr-bg-alt);
+}
+
+.legend {
+  display: inline-flex;
+  gap: 12px;
+  margin-left: 12px;
+  color: var(--sr-text-muted);
+}
+
+.legend span::before,
+.badge::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.legend .key-1::before {
+  background: var(--sr-series-1);
+}
+
+.legend .key-2::before {
+  background: var(--sr-series-2);
+}
+
+.chart .label,
+.chart .value {
+  font: 12px var(--sr-font);
+  fill: var(--sr-text);
+}
+
+.chart .value {
+  fill: var(--sr-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart .axis {
+  stroke: var(--sr-border);
+}
+
+/* --- Table: scrolls sideways inside the frame on a narrow phone screen --- */
+.table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.data-table caption {
+  caption-side: top;
+  text-align: left;
+  padding: 8px 10px;
+  color: var(--sr-text-muted);
+}
+
+.data-table th,
+.data-table td {
+  padding: 6px 10px;
+  text-align: left;
+  white-space: nowrap;
+  border-top: 1px solid var(--sr-border);
+}
+
+.data-table .num {
+  text-align: right;
+}
+
+.data-table thead th {
+  background: var(--sr-bg-alt);
+  font-weight: 600;
+}
+
+.data-table tbody th {
+  font-weight: 500;
+}
+
+.data-table tfoot th,
+.data-table tfoot td {
+  font-weight: 600;
+}
+
+/* --- Form --- */
+.form h2 {
+  font-size: 16px;
+  margin: 0 0 10px;
+}
+
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 500;
+}
+
+.form input,
+.form select {
+  font: inherit;
+  color: var(--sr-text);
+  background: var(--sr-bg);
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  padding: 6px 8px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* --- Badge: a coloured dot beside a word in the normal text colour --- */
+.badge {
+  white-space: nowrap;
+}
+
+.badge::before {
+  border-radius: 50%;
+  background: var(--sr-text-muted);
+}
+
+.badge.good::before {
+  background: var(--sr-success);
+}
+
+.badge.warning::before {
+  background: var(--sr-warning);
+}
+
+.badge.bad::before {
+  background: var(--sr-danger);
+}

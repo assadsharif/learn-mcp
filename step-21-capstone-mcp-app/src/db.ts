@@ -109,10 +109,8 @@ export type RouteLookup =
   | { ok: false; reason: "not_registered" | "binding_missing" };
 
 // Reads the company's row in the tenants table, in the SHARED
-// database,, inside a transaction set to that company, so row-level security
-// lets stockroom_app see that one row and no other. The company's plan (step
-// 20) comes back in the same query, so checking it costs no extra trip. No
-// row in company_plans means the company never bought a plan: Free.
+// database, inside a transaction set to that company, so row-level security
+// lets stockroom_app see that one row and no other.
 export async function lookupRoute(orgId: string): Promise<RouteLookup> {
   return withConnection(SHARED_BINDING, (db) => lookupRouteOn(db, orgId));
 }

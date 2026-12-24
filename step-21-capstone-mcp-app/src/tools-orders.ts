@@ -71,7 +71,20 @@ async function orderReply(db: Db, orgId: string, orderNumber: string, lead: stri
   return answer(`${lead}\n${orderText(order, currency)}`, { order, currency });
 }
 const notFound = (n: string) => toolError(`There is no order ${n}. Nothing was changed. See list_purchase_orders.`);
-const wrongStatus = (n: string, o: LockedOrder, action: string) => toolError(`${n} can't be ${action}: it is ${STATUS_TEXT[o.status]}. Nothing was changed.`);
+const wrongStatus = (n: string, o: Pick<LockedOrder, "status">, action: string) => toolError(`${n} can't be ${action}: it is ${STATUS_TEXT[o.status]}. Nothing was changed.`);
+
+// Before asking a person to approve something on a page, make sure it can
+// happen at all: otherwise they approve it and only then hear there is no such
+// order. Returns the refusal, or undefined when it's worth asking. The change
+// itself checks again, under a lock.
+async function cannotBe(action: "rejected" | "cancelled", tool: string, ctx: HandlerContext, orderNumber: string, from: readonly PoStatus[]) {
+  const reply = await withCompany(tool, ctx, async (db, orgId) => {
+    const order = await readOrder(db, orgId, orderNumber);
+    if (!order) return notFound(orderNumber);
+    return from.includes(order.status) ? answer("", {}) : wrongStatus(orderNumber, order, action);
+  });
+  return reply.isError ? reply : undefined;
+}
 
 export function registerOrderTools(server: McpServer): void {
   registerAppTool(
@@ -81,7 +94,7 @@ export function registerOrderTools(server: McpServer): void {
       title: "Open the reorder form",
       _meta: { ui: { resourceUri: WIDGETS.reorderForm.uri } },
       description:
-        "Open the reorder form, with every supplier's products and suggested quantities already filled in for what is low. Use it when the user wants to order or restock and hasn't said exactly what: \"what should I reorder?\", \"let's restock\". It only opens the form and changes nothing; the user reviews it and sends it. Don't use it just to look at levels (show_stock). If the user already named the supplier, products and quantities, use create_purchase_order.",
+        "Open the reorder form, with every supplier's products and suggested quantities already filled in for what is low. Use it when the user wants to order or restock but hasn't said what or how many: \"what should I reorder?\", \"let's restock\". Call it on its own: it already knows the levels, what is on the way and the cheapest supplier. Not for \"order 100 sugar from Karachi Mills\": the form suggests only what is low, so call create_purchase_order instead. It only opens the form and changes nothing; the user reviews it and sends it. Don't use it just to look at levels (show_stock).",
       inputSchema: z.object({ supplier: z.string().trim().min(1).max(120).optional().describe("Only this supplier, by its exact name.") }),
       outputSchema: ReorderChoicesSchema.extend({ currency: z.string() }),
       annotations: READ_ONLY,
@@ -106,7 +119,7 @@ export function registerOrderTools(server: McpServer): void {
     {
       title: "Ask for a purchase order",
       description:
-        "Create a purchase order for ONE supplier and send it to the company's managers for approval. Anyone in the company may do this; nothing is bought until a manager approves. Prices come from the supplier's price list on the server, never from the chat. Only call it when the user has said what to order; otherwise open_reorder_form. Tell the user the order number.",
+        "Create a purchase order for ONE supplier, as a request that waits for a manager's approval. Call it straight away when the user says what to order, how many and from whom: \"order 100 sugar from Karachi Mills\". No form and no extra question first: it buys nothing by itself, because a manager must approve it. Anyone in the company may do this. Prices come from the supplier's price list on the server, never from the chat. If the user hasn't said what or how many, use open_reorder_form. Tell the user the order number.",
       inputSchema: z.object({
         supplier: z.string().trim().min(1).max(120).describe("The supplier's name, exactly as list_suppliers shows it."),
         items: Items,
@@ -230,6 +243,8 @@ export function registerOrderTools(server: McpServer): void {
     },
     async ({ order_number, reason, confirm_token }, ctx) => {
       if (tenantOf(ctx).role !== "manager") return managerOnly("reject orders");
+      const problem = await cannotBe("rejected", "reject_purchase_order", ctx, order_number, ["pending_approval"]);
+      if (problem) return problem;
       const gate = await confirmFirst(ctx, { tool: "reject_purchase_order", args: { order_number, reason }, summary: `Reject ${order_number}. Reason: ${reason}`, confirmToken: confirm_token });
       if (!gate.ok) return gate.reply;
       return change(ctx, "reject_purchase_order", order_number, async (db, orgId, o, userId) =>
@@ -250,6 +265,8 @@ export function registerOrderTools(server: McpServer): void {
     },
     async ({ order_number, reason, confirm_token }, ctx) => {
       if (tenantOf(ctx).role !== "manager") return managerOnly("cancel orders");
+      const problem = await cannotBe("cancelled", "cancel_purchase_order", ctx, order_number, ["pending_approval", "approved", "ordered"]);
+      if (problem) return problem;
       const gate = await confirmFirst(ctx, { tool: "cancel_purchase_order", args: { order_number, reason }, summary: `Cancel ${order_number}. Reason: ${reason}`, confirmToken: confirm_token });
       if (!gate.ok) return gate.reply;
       return change(ctx, "cancel_purchase_order", order_number, async (db, orgId, o, userId) =>

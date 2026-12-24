@@ -16,14 +16,14 @@ const PRODUCTION = {
 	url: "https://learn-mcp-step-21.asad-misrani-sharif.workers.dev",
 	d1: "dc384438-f812-4225-9f1b-ecfbde151827",
 	kv: "604c2407851d499d8ee3c52d22cb402d",
-	hyperdrive: "",
+	hyperdrive: "02da2e9959b340b196f6e320a8932d89",
 };
 const STAGING: typeof PRODUCTION = {
 	worker: "learn-mcp-step-21-staging",
 	url: "https://learn-mcp-step-21-staging.asad-misrani-sharif.workers.dev",
-	d1: "",
-	kv: "",
-	hyperdrive: "",
+	d1: "8858a8fa-8bd6-46bd-af4c-22352d8e543f",
+	kv: "a786fc9596d04bd09a642ef53c5df0e5",
+	hyperdrive: "3134546c3a1744fc86233b557daa20fe",
 };
 
 export default defineConfig(({ mode }) => {
@@ -76,10 +76,9 @@ export default defineConfig(({ mode }) => {
 			// least-privilege role stockroom_app, with query caching OFF: a cache
 			// keyed on the SQL text doesn't know which company asked.
 			//
-			// NOT CREATED YET. The create request holds a database password, so Asad
-			// runs that one command in their own terminal, and its 32-hex id
-			// goes in PRODUCTION above before the first deploy. Local runs and tests never use
-			// this id: they read
+			// Created with `npx cf hyperdrive create` in Asad's own terminal (the request
+			// holds a database password); its id is in PRODUCTION or STAGING above.
+			// Local runs and tests never use this id: they read
 			// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE (.env).
 			HYPERDRIVE: bindings.hyperdrive({
 				id: env.hyperdrive,

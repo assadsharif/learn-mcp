@@ -102,6 +102,18 @@ describe("from approval to delivery", () => {
     expect(await look(n)).toEqual({ status: "rejected", sleep: null });
   });
 
+  it("nobody is sent to the approval page for an order that can't be rejected or cancelled", async () => {
+    for (const tool of ["reject_purchase_order", "cancel_purchase_order"]) {
+      const said = textOf(await callTool(c.aManager.accessToken, tool, { order_number: "PO-9999", reason: "not real" }));
+      expect(said).toContain("There is no order PO-9999");
+      expect(said).not.toContain("/approve?id=");
+    }
+    const n = await newOrder();
+    await ok(callApproved(c.aManager, "reject_purchase_order", { order_number: n, reason: "not needed" }));
+    const again = textOf(await callTool(c.aManager.accessToken, "reject_purchase_order", { order_number: n, reason: "not needed" }));
+    expect(again).toContain("can't be rejected: it is rejected");
+  });
+
   it("two managers approving at the same moment: it is approved once", async () => {
     const other = await addPerson(c.aManager.orgId, "a-second.orders@tenancy.test", "manager");
     const n = await newOrder();

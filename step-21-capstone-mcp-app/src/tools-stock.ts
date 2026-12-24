@@ -71,7 +71,7 @@ export function registerStockTools(server: McpServer): void {
     {
       title: "Get one product",
       description:
-        "Get one product by its code: its level, what each supplier charges for it, and its last 20 stock changes with the reason. Use it for \"why did the oil go down?\" or \"who sells us sugar, and for how much?\". To find the code, or to see many products, use show_stock.",
+        "Get one of the company's own products by its code, such as OIL-1L: how many are on the shelf, what each supplier charges for it, and its last 20 stock changes with the reason. Use it for \"why did the stock of OIL-1L go down this week?\" or \"who sells us sugar, and for how much?\". To find the code, or to see many products, use show_stock.",
       inputSchema: z.object({ sku: Sku }),
       outputSchema: z.object({ product: ProductStockSchema, prices: z.array(PriceSchema), movements: z.array(MovementSchema), currency: z.string() }),
       annotations: READ_ONLY,
@@ -147,7 +147,7 @@ export function registerStockTools(server: McpServer): void {
     {
       title: "Change a product",
       description:
-        "Change a product's name, unit or reorder rules. Give only what changes. It never changes the stock level (record_stock_change does). Only managers may do this, and the user must approve it on a page first, because the old values are replaced.",
+        "Change a product's name, unit or reorder rules. \"Mark tea as low from 60\" means reorder_point 60: from there on it shows as low on the screens. This app sends no alerts or messages, so say that if they ask to be told. Give only what changes. It never changes the stock level (record_stock_change does). Only managers may do this, and the user must approve it on a page first, because the old values are replaced.",
       inputSchema: z
         .object({ sku: Sku, name: Name("The new name.").optional(), unit: UnitName.optional(), reorder_point: ReorderPoint.optional(), reorder_quantity: ReorderQuantity.optional(), confirm_token: ConfirmTokenSchema })
         .refine((v) => [v.name, v.unit, v.reorder_point, v.reorder_quantity].some((x) => x !== undefined), { error: "Give at least one thing to change: name, unit, reorder_point or reorder_quantity." }),

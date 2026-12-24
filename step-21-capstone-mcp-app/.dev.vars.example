@@ -9,11 +9,12 @@ BETTER_AUTH_SECRET=replace-me-with-a-long-random-secret
 REQUEST_STATE_KEY=replace-me-with-32-random-bytes-base64
 
 # ---------------------------------------------------------------------------
-# More git-ignored files, each with its own lines:
+# More git-ignored files, each with its own lines. `npm run db:connect` writes
+# the first three for you:
 #
 # .env  (the Worker's database for local runs, through the HYPERDRIVE binding)
 #   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:PASSWORD@DIRECT-HOST/inventory?sslmode=require
-#   Neon branch step-21, database "inventory", DIRECT host (no -pooler), as
+#   Neon branch step-21-staging, database "inventory", DIRECT host (no -pooler), as
 #   stockroom_app: the same least-privilege role as production.
 #
 # .dev.vars.step-21  (npm run db:*: migrations, sample data, checks; the OWNER)

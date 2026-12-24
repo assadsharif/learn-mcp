@@ -52,7 +52,7 @@ Written for the first release. "Held" means the code stops it **and** the named 
 3. **A manager may approve their own request.** Small shops often have one manager. It is written to the log (`selfApproved`), but it isn't blocked.
 4. **The audit log can miss a call** if the database fails right after the tool finished. That is logged as `audit_failed`.
 5. **No email is sent**, so an email address can't be verified by the app and nobody is warned about a new sign-in.
-6. **No outside penetration test** has been done, and none of this has been tried on a deployed server yet.
+6. **No outside penetration test** has been done, and nobody has tried to attack the deployed server. On staging, sign-in, the refusal of an unregistered company and the approval page were seen to work in real clients; the attacks above run only in the test suite.
 
 ## 6. Secrets
 

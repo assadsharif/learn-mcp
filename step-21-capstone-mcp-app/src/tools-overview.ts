@@ -54,7 +54,7 @@ export function registerOverviewTools(server: McpServer): void {
       description:
         "Show how the stockroom is doing, as a dashboard of 1 to 4 panels that you choose from what the user asked. Panels:\n" +
         PANELS.map((p) => `- ${p}: ${PANEL_ABOUT[p]}`).join("\n") +
-        "\nUse it for an overview or several things at once: \"how are we doing?\", \"morning briefing\", \"what is our stock worth?\". Pick only panels that answer the question, most important first. Don't use it to look up products (show_stock), one order (get_purchase_order) or to order (open_reorder_form).",
+        "\nUse it for an overview or several things at once: \"how are we doing?\", \"morning briefing\", \"what is our stock worth?\". Pick only panels that answer the question, most important first. Amounts come with their currency, so no other call is needed first. Don't use it to look up products (show_stock), one order (get_purchase_order) or to order (open_reorder_form).",
       inputSchema: z.object({
         panels: z.array(z.enum(PANELS)).min(1).max(4).refine((p) => new Set(p).size === p.length, { error: "Name each panel once." }).default(["key_figures", "low_stock", "open_orders"]).describe("The panels to show, in order."),
       }),

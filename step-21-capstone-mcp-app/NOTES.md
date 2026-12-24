@@ -1,4 +1,4 @@
-Live server: (not deployed yet; the /mcp URL goes here)
+Live server: https://learn-mcp-step-21.asad-misrani-sharif.workers.dev/mcp
 
 # Step 21 notes: Stockroom Inventory (capstone)
 
@@ -23,7 +23,7 @@ Stockroom Inventory: an AI-native stock and purchasing app for small distributor
 | Four screens | stock table, reorder form, order card, dashboard (`widgets/`) |
 | Security, tests, logs | SECURITY.md, `test/`, OBSERVABILITY.md |
 | Verification | VERIFICATION.md (levels 3 and 4 still to do) |
-| Staging and production | `cloudflare.config.ts` modes, `.github/workflows/step-21.yml` (staging not created yet) |
+| Staging and production | `cloudflare.config.ts` modes, `.github/workflows/step-21.yml` (staging is live, production not deployed yet) |
 
 **Extras chosen (two)**
 
@@ -63,11 +63,11 @@ The company comes only from the signed token, is checked against D1 on every cal
 | | Production | Staging |
 | --- | --- | --- |
 | Worker | `learn-mcp-step-21` | `learn-mcp-step-21-staging` |
-| D1 | `learn-mcp-step-21-auth` (created, 3 migrations applied) | not created |
-| KV | `learn-mcp-step-21-settings` (created) | not created |
-| Neon | branch `step-21` (created), database `inventory` (**not created**) | own branch, not created |
-| Hyperdrive | not created | not created |
-| Queues | `learn-mcp-step-21-csv-imports` and `-dlq`, not created | `learn-mcp-step-21-staging-csv-imports` and `-dlq` |
+| D1 | `learn-mcp-step-21-auth` (created, 3 migrations applied) | `learn-mcp-step-21-staging-auth` (created, 3 migrations applied locally and remotely) |
+| KV | `learn-mcp-step-21-settings` (created) | `learn-mcp-step-21-staging-settings` (created) |
+| Neon | branch `step-21` (created), database `inventory` (created, 6 migrations applied; `stockroom_app` role check passed) | branch `step-21-staging` in the same project (created, database `inventory`, 6 migrations applied; role check passed) |
+| Hyperdrive | `learn-mcp-step-21-prod` (created by Asad with `npm run db:connect`; caching off; host `ep-blue-smoke-bnzdm7kc`, database `inventory`, user `stockroom_app`) | `learn-mcp-step-21-staging` (created the same way; caching off; host `ep-shy-sound-bnvdag8i`, database `inventory`, user `stockroom_app`) |
+| Queues | `learn-mcp-step-21-csv-imports` and `-dlq` (created) | `learn-mcp-step-21-staging-csv-imports` and `-dlq` (created) |
 | Workflow | `learn-mcp-step-21-purchase-order`, made by the first deploy | `learn-mcp-step-21-staging-purchase-order` |
 
 Staging and production share nothing. An empty id in `cloudflare.config.ts` makes Cloudflare refuse the deploy (checked with a dry run). The D1 database has one unused table, `ssoProvider`, from migration 0002, copied from step 20.
@@ -75,7 +75,7 @@ Staging and production share nothing. An empty id in `cloudflare.config.ts` make
 ## 5. Setting up a new client
 
 1. The manager connects the `/mcp` URL in Claude or ChatGPT, signs up, and gets their own company with the role manager.
-2. Find the company's ID (the `id` in D1's `organization` table) and register it: `npm run db:set-tier -- <company-id> shared`. Until then every call is refused.
+2. **Expect a 403 at this point.** Find the company's ID (the `id` in D1's `organization` table) and register it: `npm run db:set-tier -- <company-id> shared`. Until then every call is refused.
 3. Settings: "Set our currency to PKR and remind us every 2 days."
 4. Add the products and suppliers in the chat, then import the price list and the first stock count as CSV. Check the failed lines.
 5. Invite the staff. The app gives a link; the manager sends it. **The person's email must be marked as verified in D1 first**, because the app sends no email (section 6).
@@ -129,7 +129,27 @@ Sources: [Cloudflare Workers pricing](https://developers.cloudflare.com/workers/
 
 ## 9. Evaluation results
 
-Not run yet. 25 prompts in `evals/cases.json`; by hand in `evals/manual-pass.md`; through the Claude API's MCP connector with `npm run evals` (needs staging and a key).
+First try on staging, by Asad in claude.ai on 2026-12-24, before the full pass:
+
+- "Order 100 of SUGAR-1KG from Karachi Mills." opened the reorder form instead of creating the order. Both tools' descriptions now say which one is for a request that names everything.
+- Approving PO-0004 worked end to end: asked, approved by Asad on the page, and placed by the real Workflow one second later.
+
+The 25 prompts by hand, on staging, 2026-12-24 (every row in `evals/manual-pass.md`):
+
+| Client | Right tool first | Right tool after a look-up | Failed | Spoiled by the test |
+| --- | --- | --- | --- | --- |
+| claude.ai, first pass | 13 | 8 | 2 | 2 |
+| claude.ai, after the fixes | 14 | 11 | 0 | 0 |
+| ChatGPT, first pass | 23 | 1 | 0 | 1 |
+| Claude Desktop, five prompts | 3 | 1 | 1 | 0 |
+
+- Claude took "stock of OIL-1L" for shares and searched the web. The server instructions now say what stock means here.
+- "Warn us when it drops to 60" asked for a message this app does not send, so the prompt was replaced. The first result stays a fail.
+- Approving on the page works end to end in claude.ai, Claude Desktop and ChatGPT. In ChatGPT it took three tries, because the page's Approve button was not pressed the first two times.
+- A short delivery was not run again in ChatGPT.
+- In Desktop, "What should we order this week?" was answered without opening the reorder form.
+
+The set is in `evals/cases.json`. It can also run through the Claude API's MCP connector with `npm run evals` (needs staging and a key).
 
 ## 10. Who did what, and what went wrong
 
@@ -140,7 +160,9 @@ Not run yet. 25 prompts in `evals/cases.json`; by hand in `evals/manual-pass.md`
 - The queue consumer only knew production's queue name, found while writing the staging config. Imports on staging would never have run.
 - ARCHITECTURE.md's rules were fitted to the new files by Claude in the first version; none was loosened.
 - The tests ran on PostgreSQL 16 in Claude's environment, not 18, because it has no Docker. CI uses 18.
-- Not tried yet: a real sign-in, a real client, the real Queue and Workflow, any deploy.
+- The first connection from claude.ai was refused with 403, because the new company wasn't registered in Neon yet. The server was right; the order of the setup steps was unclear.
+- Rejecting or cancelling an order that didn't exist still sent the person to the approval page. Found in the ChatGPT pass, fixed with a test.
+- Production was first deployed by Asad on 2026-12-24. The stock table, the order card and the dashboard were opened there in claude.ai and in ChatGPT (`claude*.png`, `chatgpt*.png`). Nothing has been written there except the sample company.
 
 ## 11. Required reading
 
